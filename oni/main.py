@@ -361,3 +361,29 @@ def get_video_job(job_id: str):
             status_code=500,
             detail="Could not retrieve video job"
         )
+# =====================================
+# MODEL DISCOVERY AGENT
+# =====================================
+
+@app.post("/api/v1/models/discover")
+def discover_models():
+
+    try:
+        result = discover_video_models()
+
+        return {
+            "system": "ONI",
+            "agent": "Model Discovery Agent",
+            "result": result
+        }
+
+    except Exception:
+        raise HTTPException(
+            status_code=500,
+            detail="Model discovery failed"
+        )
+
+
+
+
+
