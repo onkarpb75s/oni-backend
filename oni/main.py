@@ -153,8 +153,7 @@ def test_groq(request: OllamaRequest):
             "model": settings.groq_model,
             "response": data["choices"][0]["message"]["content"]
         }
-
-        except httpx.HTTPStatusError as exc:
+    except httpx.HTTPStatusError as exc:
         raise HTTPException(
             502,
             f"Groq returned HTTP {exc.response.status_code}"
