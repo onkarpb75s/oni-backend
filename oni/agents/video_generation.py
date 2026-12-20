@@ -149,7 +149,7 @@ class ShotstackAdapter:
             "asset": {
                 "type": "video",
                 "prompt": prompt.strip(),
-                "model": model
+                "model": self.select_video_model(model)
             },
             "length": duration_seconds
         }
