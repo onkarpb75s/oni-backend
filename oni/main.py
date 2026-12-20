@@ -1,3 +1,4 @@
+from oni.agents.storage import store_generated_video
 from oni.agents.model_discovery import discover_video_models
 from oni.agents.quota_manager import check_video_quotas
 from fastapi import FastAPI, HTTPException
@@ -399,7 +400,31 @@ def check_model_quotas():
             status_code=500,
             detail="Quota verification failed"
         )
+@app.post("/api/v1/videos/store")
+def store_video_endpoint(
+    file_path: str,
+    job_id: str,
+    duration_seconds: float = None,
+    resolution: str = None
+):
+    try:
+        result = store_generated_video(
+            file_path=file_path,
+            job_id=job_id,
+            duration_seconds=duration_seconds,
+            resolution=resolution
+        )
 
+        return {
+            "system": "ONI",
+            "result": result
+        }
+
+    except Exception:
+        raise HTTPException(
+            status_code=500,
+            detail="Video storage failed"
+        )
 
 
 
