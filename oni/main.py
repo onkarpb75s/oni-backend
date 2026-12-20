@@ -1,3 +1,4 @@
+from oni.agents.monitoring import record_agent_event, monitor_video_job
 from oni.agents.publishing import prepare_video_for_publishing
 from oni.agents.scheduling import schedule_video, get_due_schedules
 from oni.agents.storage import store_generated_video
@@ -484,6 +485,39 @@ def prepare_publishing_endpoint(schedule_id: str):
             status_code=500,
             detail="Publishing preparation failed"
         )
+@app.post("/api/v1/monitoring/log")
+def create_monitoring_log(
+    agent_name: str,
+    action: str,
+    status: str,
+    job_id: str = None
+):
+    try:
+        return record_agent_event(
+            agent_name=agent_name,
+            action=action,
+            status=status,
+            job_id=job_id
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception:
+        raise HTTPException(
+            status_code=500,
+            detail="Monitoring log creation failed"
+        )
 
+
+@app.get("/api/v1/monitoring/jobs/{job_id}")
+def get_monitoring_status(job_id: str):
+    try:
+        return monitor_video_job(job_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except Exception:
+        raise HTTPException(
+            status_code=500,
+            detail="Monitoring request failed"
+        )
 
 
