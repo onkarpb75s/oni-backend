@@ -38,6 +38,16 @@ class Settings:
         "BLOB_READ_WRITE_TOKEN",
         ""
     )
+    groq_api_key: str = os.getenv("GROQ_API_KEY", "")
 
+    groq_chat_completions_url: str = os.getenv(   
+        "GROQ_CHAT_COMPLETIONS_URL",
+        "https://api.groq.com/openai/v1/chat/completions"
+    )
+
+    groq_model: str = os.getenv(
+        "GROQ_MODEL",
+        "llama-3.3-70b-versatile"
+    )
 
 settings = Settings()
