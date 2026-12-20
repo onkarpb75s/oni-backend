@@ -1,6 +1,7 @@
 from oni.agents.video_generation import (
     discover_video_generation_models
 )
+from oni.agents.video_generation import ShotstackAdapter
 from oni.workflows.video_factory import run_video_factory
 from oni.agents.script import create_video_script
 from oni.agents.monitoring import record_agent_event, monitor_video_job
@@ -597,5 +598,15 @@ def discover_video_models_endpoint():
             status_code=502,
             detail=f"Shotstack model discovery failed: {str(exc)[:200]}"
         )
+class VideoQuoteScene(BaseModel):
+    prompt: str
+    duration_seconds: int = 5
+
+
+class VideoQuoteRequest(BaseModel):
+    scenes: list[VideoQuoteScene]
+    model: str | None = None
+
+
 
 
