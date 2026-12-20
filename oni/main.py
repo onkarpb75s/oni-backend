@@ -1,6 +1,9 @@
 from oni.agents.video_generation import (
     discover_video_generation_models
 )
+from oni.agents.video_generation import (
+    check_video_generation_providers
+)
 from oni.agents.video_generation import ShotstackAdapter
 from oni.workflows.video_factory import run_video_factory
 from oni.agents.script import create_video_script
@@ -689,5 +692,13 @@ def video_generation_quote_endpoint(
             status_code=502,
             detail=f"Credit estimation failed: {str(exc)[:200]}"
         )
-
+@app.get("/api/v1/video-generation/providers")
+def video_generation_providers_endpoint():
+    try:
+        return check_video_generation_providers()
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=str(exc)
+        )
 
