@@ -103,37 +103,37 @@ class ShotstackAdapter:
             "models": video_models
         }
 
-   def select_video_model(self, requested_model=None):
-    models = self.discover_video_models()
+      def select_video_model(self, requested_model=None):
+        models = self.discover_video_models()
 
-    available_models = [
-        model for model in models
-        if model.get("available") is True
-    ]
+        available_models = [
+            model for model in models
+            if model.get("available") is True
+        ]
 
-    if not available_models:
-        raise ValueError(
-            "No available Shotstack video models found."
-        )
-
-    if requested_model:
-        for model in available_models:
-            model_id = (
-                model.get("id")
-                or model.get("model")
-                or model.get("name")
+        if not available_models:
+            raise ValueError(
+                "No available Shotstack video models found."
             )
 
-            if model_id == requested_model:
-                return requested_model
+        if requested_model:
+            for model in available_models:
+                model_id = (
+                    model.get("id")
+                    or model.get("model")
+                    or model.get("name")
+                )
 
-    selected = available_models[0]
+                if model_id == requested_model:
+                    return requested_model
 
-    return (
-        selected.get("id")
-        or selected.get("model")
-        or selected.get("name")
-    )
+        selected = available_models[0]
+
+        return (
+            selected.get("id")
+            or selected.get("model")
+            or selected.get("name")
+        )
     def estimate_generation_cost(
         self,
         prompt,
