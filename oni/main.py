@@ -180,5 +180,3 @@ def test_groq(request: OllamaRequest):
          status_code=500,
          detail="Video request analysis failed"
             )
-        except Exception:
-        raise HTTPException(502, "Groq request failed")
