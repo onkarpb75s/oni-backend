@@ -1,24 +1,101 @@
 
 import os
+import uuid
+from abc import ABC, abstractmethod
+from typing import Any, Dict, List, Optional
+
 import httpx
 
 
-class ShotstackAdapter:
-    """
-    Shotstack integration for ONI.
+# ============================================================
+# 1. CONFIGURATION
+# ============================================================
 
-    Discovers available video models, estimates generation
-    costs, submits renders and checks render status.
+REQUEST_TIMEOUT = 45
+
+SHOTSTACK_API_KEY = os.getenv("SHOTSTACK_API_KEY", "")
+
+SHOTSTACK_ENV = os.getenv(
+    "SHOTSTACK_ENV",
+    "stage"
+).strip().lower()
+
+# Paid AI generation is disabled unless explicitly enabled.
+ONI_ALLOW_PAID_GENERATION = (
+    os.getenv("ONI_ALLOW_PAID_GENERATION", "false").lower()
+    == "true"
+)
+
+# Maximum Shotstack credits allowed per complete video.
+# 0 means no credit budget has been configured.
+ONI_MAX_SHOTSTACK_CREDITS_PER_VIDEO = float(
+    os.getenv("ONI_MAX_SHOTSTACK_CREDITS_PER_VIDEO", "0")
+)
+
+
+# ============================================================
+# 2. COMMON PROVIDER INTERFACE
+# ============================================================
+
+class VideoProviderAdapter(ABC):
     """
+    Common interface for every video generation provider.
+
+    Future providers must implement these methods.
+    """
+
+    provider_name = "unknown"
+
+    @abstractmethod
+    def discover_models(self) -> Dict[str, Any]:
+        pass
+
+    @abstractmethod
+    def check_access(self) -> Dict[str, Any]:
+        pass
+
+    @abstractmethod
+    def estimate_cost(
+        self,
+        prompt: str,
+        model: str,
+        duration_seconds: int
+    ) -> Dict[str, Any]:
+        pass
+
+    @abstractmethod
+    def submit_generation(
+        self,
+        scenes: List[Dict[str, Any]],
+        model: Optional[str] = None,
+        resolution: str = "hd"
+    ) -> Dict[str, Any]:
+        pass
+
+    @abstractmethod
+    def get_generation_status(
+        self,
+        job_id: str
+    ) -> Dict[str, Any]:
+        pass
+
+
+# ============================================================
+# 3. SHOTSTACK PROVIDER ADAPTER
+# ============================================================
+
+class ShotstackAdapter(VideoProviderAdapter):
+    """
+    Shotstack implementation of the universal provider interface.
+    """
+
+    provider_name = "shotstack"
 
     def __init__(self):
-        self.api_key = os.getenv("SHOTSTACK_API_KEY", "")
 
-        # Stage is the default to avoid accidentally using
-        # production rendering credits.
-        self.environment = os.getenv(
-            "SHOTSTACK_ENV", "stage"
-        ).strip().lower()
+        self.api_key = SHOTSTACK_API_KEY
+
+        self.environment = SHOTSTACK_ENV
 
         if self.environment not in ("stage", "v1"):
             raise ValueError(
@@ -36,33 +113,83 @@ class ShotstackAdapter:
             "Accept": "application/json"
         }
 
+    # --------------------------------------------------------
+    # Internal helpers
+    # --------------------------------------------------------
+
     def _check_configuration(self):
+
         if not self.api_key:
             raise RuntimeError(
                 "SHOTSTACK_API_KEY is not configured."
             )
 
-    def _response_data(self, response):
-        data = response.json()
+    def _request(
+        self,
+        method: str,
+        endpoint: str,
+        **kwargs
+    ):
 
-        if isinstance(data, dict):
-            return data.get("response", data)
-
-        return data
-
-    def discover_video_models(self):
         self._check_configuration()
 
-        response = httpx.get(
-            f"{self.base_url}/models",
-            headers=self.headers,
-            params={"expand": "options"},
-            timeout=30
+        try:
+
+            response = httpx.request(
+                method=method,
+                url=f"{self.base_url}{endpoint}",
+                headers=self.headers,
+                timeout=REQUEST_TIMEOUT,
+                **kwargs
+            )
+
+            response.raise_for_status()
+
+            if not response.content:
+                return {}
+
+            return response.json()
+
+        except httpx.HTTPStatusError as exc:
+
+            try:
+                error_data = exc.response.json()
+            except Exception:
+                error_data = exc.response.text[:500]
+
+            raise RuntimeError(
+                f"Shotstack API error "
+                f"({exc.response.status_code}): "
+                f"{error_data}"
+            ) from exc
+
+        except httpx.RequestError as exc:
+
+            raise RuntimeError(
+                f"Shotstack connection failed: {str(exc)}"
+            ) from exc
+
+    @staticmethod
+    def _response_data(data):
+
+        if not isinstance(data, dict):
+            return data
+
+        return data.get("response", data)
+
+    # --------------------------------------------------------
+    # Model discovery
+    # --------------------------------------------------------
+
+    def discover_models(self):
+
+        raw = self._request(
+            "GET",
+            "/models",
+            params={"expand": "options"}
         )
 
-        response.raise_for_status()
-
-        data = self._response_data(response)
+        data = self._response_data(raw)
 
         if isinstance(data, dict):
             models = data.get("models", [])
@@ -71,127 +198,240 @@ class ShotstackAdapter:
         else:
             models = []
 
-        video_models = []
+        normalized = []
 
         for model in models:
+
             if not isinstance(model, dict):
                 continue
 
             if model.get("type") != "video":
                 continue
 
-            video_models.append({
-                "provider": "Shotstack",
-                "model": model.get("model"),
+            normalized.append({
+                "provider": self.provider_name,
+                "model_id": model.get("model"),
                 "name": model.get("name"),
                 "description": model.get("description"),
-                "available": model.get("available", False),
+                "modality": "video",
+                "available": model.get("available") is True,
                 "unavailable_reason": model.get(
                     "unavailableReason"
                 ),
                 "options": model.get("options", {})
             })
 
-        return {
-            "provider": "Shotstack",
-            "environment": self.environment,
-            "models_found": len(video_models),
-            "available_models": [
-                model for model in video_models
-                if model["available"]
-            ],
-            "models": video_models
-         }
-    def select_video_model(self, requested_model=None):
-        models = self.discover_video_models()
-
-        available_models = [
-            model for model in models
-            if model.get("available") is True
+        available = [
+            model for model in normalized
+            if model["available"]
         ]
 
+        return {
+            "provider": self.provider_name,
+            "environment": self.environment,
+            "models_found": len(normalized),
+            "available_count": len(available),
+            "available_models": available,
+            "models": normalized
+        }
+
+    # --------------------------------------------------------
+    # Access verification
+    # --------------------------------------------------------
+
+    def check_access(self):
+
+        try:
+
+            result = self.discover_models()
+
+            return {
+                "provider": self.provider_name,
+                "configured": True,
+                "connected": True,
+                "available_video_models": (
+                    result["available_count"]
+                ),
+                "status": "connected"
+            }
+
+        except Exception as exc:
+
+            return {
+                "provider": self.provider_name,
+                "configured": bool(self.api_key),
+                "connected": False,
+                "status": "error",
+                "error": str(exc)
+            }
+
+    # --------------------------------------------------------
+    # Model selection
+    # --------------------------------------------------------
+
+    def select_video_model(
+        self,
+        requested_model=None
+    ) -> str:
+
+        discovery = self.discover_models()
+
+        available_models = discovery["available_models"]
+
         if not available_models:
+
             raise ValueError(
                 "No available Shotstack video models found."
             )
 
         if requested_model:
+
             for model in available_models:
-                model_id = (
-                    model.get("id")
-                    or model.get("model")
-                    or model.get("name")
-                )
 
-                if model_id == requested_model:
-                    return requested_model
+                if model["model_id"] == requested_model:
+                    return model["model_id"]
 
-        selected = available_models[0]
+            raise ValueError(
+                f"Requested Shotstack model is not available: "
+                f"{requested_model}"
+            )
 
-        return (
-            selected.get("id")
-            or selected.get("model")
-            or selected.get("name")
-        )
-    def estimate_generation_cost(
+        # Select the first model confirmed available
+        # by Shotstack for this account.
+        return available_models[0]["model_id"]
+
+    # --------------------------------------------------------
+    # Cost estimation
+    # --------------------------------------------------------
+
+    def estimate_cost(
         self,
-        prompt,
-        model,
-        duration_seconds=5
-    ):
-        self._check_configuration()
+        prompt: str,
+        model: str,
+        duration_seconds: int
+    ) -> Dict[str, Any]:
 
         if not prompt or len(prompt.strip()) < 5:
-            raise ValueError("A valid scene prompt is required.")
+
+            raise ValueError(
+                "A valid video generation prompt is required."
+            )
+
+        if duration_seconds < 1 or duration_seconds > 30:
+
+            raise ValueError(
+                "Scene duration must be between 1 and 30 seconds."
+            )
+
+        asset = {
+            "type": "video",
+            "prompt": prompt.strip(),
+            "model": model
+        }
 
         payload = {
-            "asset": {
-                "type": "video",
-                "prompt": prompt.strip(),
-                "model": self.select_video_model(model)
-            },
+            "asset": asset,
             "length": duration_seconds
         }
 
-        response = httpx.post(
-            f"{self.base_url}/generate/quote",
-            headers=self.headers,
-            json=payload,
-            timeout=30
+        raw = self._request(
+            "POST",
+            "/generate/quote",
+            json=payload
         )
 
-        response.raise_for_status()
+        quote = self._response_data(raw)
 
-        return self._response_data(response)
+        if not isinstance(quote, dict):
+            raise RuntimeError(
+                "Unexpected Shotstack quote response."
+            )
 
-    def submit_render(
+        credits = quote.get("credits")
+
+        if credits is None:
+            raise RuntimeError(
+                "Shotstack did not return a credit estimate."
+            )
+
+        return {
+            "provider": self.provider_name,
+            "model": model,
+            "duration_seconds": duration_seconds,
+            "estimated_credits": float(credits),
+            "currency": "Shotstack credits",
+            "ceiling": quote.get("ceiling"),
+            "quote": quote
+        }
+
+    # --------------------------------------------------------
+    # Generation cost and approval
+    # --------------------------------------------------------
+
+    def _check_generation_budget(
         self,
-        scenes,
-        requested_model=None,
-        resolution="720"
+        total_credits: float
     ):
-        self._check_configuration()
 
-        if not scenes or not isinstance(scenes, list):
+        if not ONI_ALLOW_PAID_GENERATION:
+
+            raise PermissionError(
+                "Generation blocked. Paid AI generation is "
+                "disabled. Enable ONI_ALLOW_PAID_GENERATION "
+                "only after reviewing the quote."
+            )
+
+        if ONI_MAX_SHOTSTACK_CREDITS_PER_VIDEO <= 0:
+
+            raise PermissionError(
+                "Generation blocked. Configure "
+                "ONI_MAX_SHOTSTACK_CREDITS_PER_VIDEO "
+                "before allowing generation."
+            )
+
+        if total_credits > ONI_MAX_SHOTSTACK_CREDITS_PER_VIDEO:
+
+            raise PermissionError(
+                "Generation blocked. Estimated cost of "
+                f"{total_credits} credits exceeds the configured "
+                "per-video budget of "
+                f"{ONI_MAX_SHOTSTACK_CREDITS_PER_VIDEO} credits."
+            )
+
+    # --------------------------------------------------------
+    # Submit video generation and render
+    # --------------------------------------------------------
+
+    def submit_generation(
+        self,
+        scenes: List[Dict[str, Any]],
+        model: Optional[str] = None,
+        resolution: str = "hd"
+    ) -> Dict[str, Any]:
+
+        if not isinstance(scenes, list) or not scenes:
+
             raise ValueError(
                 "At least one video scene is required."
             )
 
-        selected_model = self.select_video_model(
-            requested_model
-        )
-
-        model_id = selected_model["model"]
+        selected_model = self.select_video_model(model)
 
         clips = []
-        quotes = []
+        estimates = []
+
         current_start = 0
+        total_credits = 0.0
 
         for index, scene in enumerate(scenes):
+
             if isinstance(scene, str):
+
                 prompt = scene
                 duration = 5
+
             elif isinstance(scene, dict):
+
                 prompt = (
                     scene.get("video_generation_prompt")
                     or scene.get("video_prompt")
@@ -203,47 +443,57 @@ class ShotstackAdapter:
                     "duration_seconds",
                     scene.get("duration", 5)
                 )
+
             else:
+
                 raise ValueError(
                     f"Invalid scene format at index {index}."
                 )
 
-            if not prompt:
+            if not isinstance(prompt, str) or not prompt.strip():
+
                 raise ValueError(
-                    f"Scene {index + 1} has no video prompt."
+                    f"Scene {index + 1} has no valid prompt."
                 )
 
-            duration = int(duration)
-
-            if duration < 1 or duration > 30:
+            try:
+                duration = int(duration)
+            except (TypeError, ValueError):
                 raise ValueError(
-                    "Each scene duration must be between "
-                    "1 and 30 seconds."
+                    f"Scene {index + 1} has an invalid duration."
                 )
 
-            quote = self.estimate_generation_cost(
+            # Get the actual credit estimate before generation.
+            estimate = self.estimate_cost(
                 prompt=prompt,
-                model=model_id,
+                model=selected_model,
                 duration_seconds=duration
             )
 
-            quotes.append({
+            credits = estimate["estimated_credits"]
+
+            total_credits += credits
+
+            estimates.append({
                 "scene": index + 1,
-                "duration_seconds": duration,
-                "estimate": quote
+                **estimate
             })
 
             clips.append({
                 "asset": {
                     "type": "video",
-                    "prompt": prompt,
-                    "model": model_id
+                    "prompt": prompt.strip(),
+                    "model": selected_model
                 },
                 "start": current_start,
                 "length": duration
             })
 
             current_start += duration
+
+        # Stop if paid generation is not approved
+        # or the estimated credit budget is exceeded.
+        self._check_generation_budget(total_credits)
 
         edit_payload = {
             "timeline": {
@@ -259,55 +509,58 @@ class ShotstackAdapter:
             }
         }
 
-        response = httpx.post(
-            f"{self.base_url}/render",
-            headers=self.headers,
-            json=edit_payload,
-            timeout=30
+        raw = self._request(
+            "POST",
+            "/render",
+            json=edit_payload
         )
 
-        response.raise_for_status()
-
-        result = self._response_data(response)
+        result = self._response_data(raw)
 
         render_id = result.get("id")
 
         if not render_id:
+
             raise RuntimeError(
                 "Shotstack did not return a render ID."
             )
 
         return {
-            "provider": "Shotstack",
-            "model": model_id,
+            "provider": self.provider_name,
+            "model": selected_model,
             "render_id": render_id,
             "status": "queued",
             "environment": self.environment,
-            "total_duration_seconds": current_start,
             "scene_count": len(clips),
-            "generation_estimates": quotes,
+            "total_duration_seconds": current_start,
+            "estimated_credits": total_credits,
+            "currency": "Shotstack credits",
+            "generation_estimates": estimates,
             "message": "Video render successfully queued."
         }
 
-    def check_render_status(self, render_id):
-        self._check_configuration()
+    # --------------------------------------------------------
+    # Render status
+    # --------------------------------------------------------
 
-        if not render_id:
+    def get_generation_status(
+        self,
+        job_id: str
+    ) -> Dict[str, Any]:
+
+        if not job_id:
             raise ValueError("A render ID is required.")
 
-        response = httpx.get(
-            f"{self.base_url}/render/{render_id}",
-            headers=self.headers,
-            timeout=30
+        raw = self._request(
+            "GET",
+            f"/render/{job_id}"
         )
 
-        response.raise_for_status()
-
-        result = self._response_data(response)
+        result = self._response_data(raw)
 
         return {
-            "provider": "Shotstack",
-            "render_id": render_id,
+            "provider": self.provider_name,
+            "render_id": job_id,
             "status": result.get("status", "unknown"),
             "video_url": result.get("url"),
             "error": result.get("error"),
@@ -315,25 +568,135 @@ class ShotstackAdapter:
         }
 
 
-class VideoGenerationAgent:
-    """
-    ONI Video Generation Agent.
+# ============================================================
+# 4. UNIVERSAL PROVIDER REGISTRY
+# ============================================================
 
-    Uses Shotstack as a configurable generation provider.
+class VideoProviderRegistry:
+    """
+    Registers and manages all video generation providers.
+
+    Add future providers here without changing ONI's
+    main generation workflow.
     """
 
     def __init__(self):
-        self.shotstack = ShotstackAdapter()
+
+        self.providers = {}
+
+    def register(
+        self,
+        adapter: VideoProviderAdapter
+    ):
+
+        self.providers[adapter.provider_name.lower()] = adapter
+
+    def get_provider(
+        self,
+        provider_name: str
+    ) -> VideoProviderAdapter:
+
+        provider = self.providers.get(
+            provider_name.lower()
+        )
+
+        if not provider:
+
+            raise ValueError(
+                f"Video provider '{provider_name}' "
+                "is not registered."
+            )
+
+        return provider
+
+    def list_providers(self):
+
+        return list(self.providers.keys())
+
+    def discover_all_models(self):
+
+        results = []
+
+        for name, provider in self.providers.items():
+
+            try:
+
+                result = provider.discover_models()
+
+                results.append(result)
+
+            except Exception as exc:
+
+                results.append({
+                    "provider": name,
+                    "status": "error",
+                    "error": str(exc)
+                })
+
+        return {
+            "providers_checked": len(self.providers),
+            "results": results
+        }
+
+    def check_all_access(self):
+
+        results = []
+
+        for name, provider in self.providers.items():
+
+            results.append(
+                provider.check_access()
+            )
+
+        return {
+            "providers_checked": len(self.providers),
+            "results": results
+        }
+
+
+# ============================================================
+# 5. ONI VIDEO GENERATION AGENT
+# ============================================================
+
+class VideoGenerationAgent:
+    """
+    ONI's universal video generation agent.
+
+    ONI selects a registered provider and delegates
+    the generation task to its adapter.
+    """
+
+    def __init__(self):
+
+        self.registry = VideoProviderRegistry()
+
+        # Register the first provider.
+        self.registry.register(
+            ShotstackAdapter()
+        )
 
     def discover_models(self):
-        return self.shotstack.discover_video_models()
+
+        return self.registry.discover_all_models()
+
+    def check_providers(self):
+
+        return self.registry.check_all_access()
+
+    def available_providers(self):
+
+        return self.registry.list_providers()
 
     def generate_from_script(
         self,
-        script_result,
-        requested_model=None
+        script_result: Dict[str, Any],
+        requested_model: Optional[str] = None,
+        provider_name: str = "shotstack",
+        resolution: str = "hd"
     ):
+
         if not isinstance(script_result, dict):
+
             raise ValueError(
                 "Script result must be a dictionary."
             )
@@ -341,52 +704,127 @@ class VideoGenerationAgent:
         scenes = script_result.get("scenes", [])
 
         if not scenes:
+
             raise ValueError(
                 "The script does not contain any scenes."
             )
 
-        return self.shotstack.submit_render(
-            scenes=scenes,
-            requested_model=requested_model
+        provider = self.registry.get_provider(
+            provider_name
         )
 
-    def generate(self, prompt, provider=None):
+        return provider.submit_generation(
+            scenes=scenes,
+            model=requested_model,
+            resolution=resolution
+        )
+
+    def generate(
+        self,
+        prompt: str,
+        provider: Optional[Dict[str, Any]] = None
+    ):
+
         provider = provider or {}
+
+        provider_name = provider.get(
+            "provider",
+            "shotstack"
+        )
 
         model = provider.get("model")
 
-        return self.shotstack.submit_render(
-            scenes=[{
-                "video_generation_prompt": prompt,
-                "duration_seconds": provider.get(
-                    "duration_seconds", 5
-                )
-            }],
-            requested_model=model
+        duration = provider.get(
+            "duration_seconds",
+            5
         )
 
-    def check_status(self, render_id):
-        return self.shotstack.check_render_status(
+        adapter = self.registry.get_provider(
+            provider_name
+        )
+
+        return adapter.submit_generation(
+            scenes=[{
+                "video_generation_prompt": prompt,
+                "duration_seconds": duration
+            }],
+            model=model,
+            resolution=provider.get("resolution", "hd")
+        )
+
+    def check_status(
+        self,
+        render_id: str,
+        provider_name: str = "shotstack"
+    ):
+
+        provider = self.registry.get_provider(
+            provider_name
+        )
+
+        return provider.get_generation_status(
             render_id
         )
 
 
+# ============================================================
+# 6. GLOBAL ONI AGENT
+# ============================================================
+
 video_generation_agent = VideoGenerationAgent()
 
 
+# ============================================================
+# 7. PUBLIC FUNCTIONS FOR MAIN.PY AND LANGGRAPH
+# ============================================================
+
 def discover_video_generation_models():
+
     return video_generation_agent.discover_models()
+
+
+def check_video_generation_providers():
+
+    return video_generation_agent.check_providers()
+
+
+def list_video_generation_providers():
+
+    return video_generation_agent.available_providers()
 
 
 def generate_video_from_script(
     script_result,
-    requested_model=None
+    requested_model=None,
+    provider_name="shotstack",
+    resolution="hd"
 ):
+
     return video_generation_agent.generate_from_script(
-        script_result,
-        requested_model
+        script_result=script_result,
+        requested_model=requested_model,
+        provider_name=provider_name,
+        resolution=resolution
     )
 
 
-def check_video_generation_status(render_id):
-    return video_generation_agent.check_status(render_id)
+def generate_video(
+    prompt,
+    provider=None
+):
+
+    return video_generation_agent.generate(
+        prompt=prompt,
+        provider=provider
+    )
+
+
+def check_video_generation_status(
+    render_id,
+    provider_name="shotstack"
+):
+
+    return video_generation_agent.check_status(
+        render_id=render_id,
+        provider_name=provider_name
+    )
