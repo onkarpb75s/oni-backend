@@ -1,4 +1,4 @@
-
+from oni.agents.model_discovery import discover_video_models
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 from oni.config import settings
