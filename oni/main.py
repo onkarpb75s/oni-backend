@@ -1,9 +1,12 @@
-from oni.workflows.intake import process_video_request
+
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 from oni.config import settings
+from oni.workflows.intake import process_video_request
+
 import psycopg
 import httpx
+
 
 app = FastAPI(
     title="ONI AI Video Factory",
@@ -14,6 +17,11 @@ app = FastAPI(
 
 class OllamaRequest(BaseModel):
     message: str
+
+
+class AnalyzeRequest(BaseModel):
+    prompt: str
+    title: str = ""
 
 
 @app.get("/")
@@ -43,7 +51,10 @@ def system_status():
 @app.get("/api/v1/database/test")
 def test_database():
     if not settings.database_url:
-        raise HTTPException(503, "Database not configured")
+        raise HTTPException(
+            status_code=503,
+            detail="Database not configured"
+        )
 
     try:
         with psycopg.connect(
@@ -60,13 +71,19 @@ def test_database():
         }
 
     except Exception:
-        raise HTTPException(503, "Database connection failed")
+        raise HTTPException(
+            status_code=503,
+            detail="Database connection failed"
+        )
 
 
 @app.post("/api/v1/ollama/test")
 def test_ollama(request: OllamaRequest):
     if not settings.ollama_api_key:
-        raise HTTPException(503, "Ollama API key not configured")
+        raise HTTPException(
+            status_code=503,
+            detail="Ollama API key not configured"
+        )
 
     payload = {
         "model": settings.ollama_model,
@@ -105,18 +122,24 @@ def test_ollama(request: OllamaRequest):
 
     except httpx.HTTPStatusError as exc:
         raise HTTPException(
-            502,
-            f"Ollama returned HTTP {exc.response.status_code}"
+            status_code=502,
+            detail=f"Ollama returned HTTP {exc.response.status_code}"
         )
 
-    except Exception:
-        raise HTTPException(502, "Ollama request failed")
+    except httpx.RequestError:
+        raise HTTPException(
+            status_code=502,
+            detail="Could not connect to Ollama"
+        )
 
 
 @app.post("/api/v1/groq/test")
 def test_groq(request: OllamaRequest):
     if not settings.groq_api_key:
-        raise HTTPException(503, "Groq API key not configured")
+        raise HTTPException(
+            status_code=503,
+            detail="Groq API key not configured"
+        )
 
     payload = {
         "model": settings.groq_model,
@@ -153,29 +176,36 @@ def test_groq(request: OllamaRequest):
             "model": settings.groq_model,
             "response": data["choices"][0]["message"]["content"]
         }
+
     except httpx.HTTPStatusError as exc:
         raise HTTPException(
-            502,
-            f"Groq returned HTTP {exc.response.status_code}"
+            status_code=502,
+            detail=f"Groq returned HTTP {exc.response.status_code}"
         )
-class AnalyzeRequest(BaseModel):
-    prompt: str
-    title: str = ""
+
+    except httpx.RequestError:
+        raise HTTPException(
+            status_code=502,
+            detail="Could not connect to Groq"
+        )
+
 
 @app.post("/api/v1/video-jobs/analyze")
- def analyze_video_job(request: AnalyzeRequest):
+def analyze_video_job(request: AnalyzeRequest):
     try:
-         result = process_video_request(
+        result = process_video_request(
             prompt=request.prompt,
-              title=request.title
-            )
-     return {
-          "system": "ONI",
-         "workflow": "LangGraph",
-          "result": result
-            }
-        except Exception as exc:
-         raise HTTPException(
-         status_code=500,
-         detail="Video request analysis failed"
-            )
+            title=request.title
+        )
+
+        return {
+            "system": "ONI",
+            "workflow": "LangGraph",
+            "result": result
+        }
+
+    except Exception:
+        raise HTTPException(
+            status_code=500,
+            detail="Video request analysis failed"
+        )
