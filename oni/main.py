@@ -158,6 +158,30 @@ def test_groq(request: OllamaRequest):
         raise HTTPException(
             502,
             f"Groq returned HTTP {exc.response.status_code}"
+    class AnalyzeRequest(BaseModel):
+    prompt: str
+    title: str = ""
+
+
+    @app.post("/api/v1/video-jobs/analyze")
+    def analyze_video_job(request: AnalyzeRequest):
+        try:
+            result = process_video_request(
+                prompt=request.prompt,
+                title=request.title
+            )
+            return {
+                "system": "ONI",
+                "workflow": "LangGraph",
+                "result": result
+            }
+        except Exception as exc:
+                raise HTTPException(
+                status_code=500,
+                detail="Video request analysis failed"
+            )
+
+            
         )
 
     except Exception:
