@@ -1,3 +1,4 @@
+from oni.workflows.video_factory import run_video_factory
 from oni.agents.script import create_video_script
 from oni.agents.monitoring import record_agent_event, monitor_video_job
 from oni.agents.publishing import prepare_video_for_publishing
@@ -543,4 +544,9 @@ def generate_script_endpoint(
             status_code=500,
             detail="Script generation failed"
         )
-
+class VideoFactoryRequest(BaseModel):
+    prompt: str
+    title: str = ""
+    duration_seconds: int = 30
+    style: str = "cinematic"
+    target_platform: str = "youtube"
