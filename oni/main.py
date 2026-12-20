@@ -33,7 +33,13 @@ class OllamaRequest(BaseModel):
 class AnalyzeRequest(BaseModel):
     prompt: str
     title: str = ""
-
+    
+class VideoFactoryRequest(BaseModel):
+    prompt: str
+    title: str = ""
+    duration_seconds: int = 30
+    style: str = "cinematic"
+    target_platform: str = "youtube"
 
 # =====================================
 # BASIC HEALTH
@@ -544,9 +550,40 @@ def generate_script_endpoint(
             status_code=500,
             detail="Script generation failed"
         )
-class VideoFactoryRequest(BaseModel):
-    prompt: str
-    title: str = ""
-    duration_seconds: int = 30
-    style: str = "cinematic"
-    target_platform: str = "youtube"
+@app.post("/api/v1/video-factory/run")
+def run_oni_video_factory(request: VideoFactoryRequest):
+    try:
+        if request.duration_seconds < 5 or request.duration_seconds > 180:
+            raise HTTPException(
+                status_code=400,
+                detail="Duration must be between 5 and 180 seconds"
+            )
+
+        result = run_video_factory(
+            prompt=request.prompt,
+            title=request.title,
+            duration_seconds=request.duration_seconds,
+            style=request.style,
+            target_platform=request.target_platform
+        )
+
+        return {
+            "system": "ONI",
+            "message": "Video factory workflow executed",
+            "result": result
+        }
+
+    except HTTPException:
+        raise
+
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    except Exception:
+        raise HTTPException(
+            status_code=500,
+            detail="ONI video factory execution failed"
+        )
+
+
+
