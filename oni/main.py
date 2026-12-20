@@ -176,14 +176,10 @@ def test_groq(request: OllamaRequest):
          "workflow": "LangGraph",
           "result": result
             }
-     except Exception as exc:
+        except Exception as exc:
          raise HTTPException(
          status_code=500,
          detail="Video request analysis failed"
             )
-
-            
-        )
-
-    except Exception:
+        except Exception:
         raise HTTPException(502, "Groq request failed")
