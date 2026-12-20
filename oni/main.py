@@ -1,3 +1,6 @@
+from oni.agents.video_generation import (
+    discover_video_generation_models
+)
 from oni.workflows.video_factory import run_video_factory
 from oni.agents.script import create_video_script
 from oni.agents.monitoring import record_agent_event, monitor_video_job
@@ -584,6 +587,15 @@ def run_oni_video_factory(request: VideoFactoryRequest):
             status_code=500,
             detail="ONI video factory execution failed"
         )
+@app.get("/api/v1/video-generation/models")
+def discover_video_models_endpoint():
+    try:
+        return discover_video_generation_models()
 
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Shotstack model discovery failed: {str(exc)[:200]}"
+        )
 
 
