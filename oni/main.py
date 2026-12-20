@@ -15,6 +15,10 @@ app = FastAPI(
 )
 
 
+# -----------------------------
+# REQUEST MODELS
+# -----------------------------
+
 class OllamaRequest(BaseModel):
     message: str
 
@@ -23,6 +27,10 @@ class AnalyzeRequest(BaseModel):
     prompt: str
     title: str = ""
 
+
+# -----------------------------
+# BASIC HEALTH
+# -----------------------------
 
 @app.get("/")
 def home():
@@ -37,6 +45,10 @@ def health():
     return {"status": "healthy"}
 
 
+# -----------------------------
+# SYSTEM STATUS
+# -----------------------------
+
 @app.get("/api/v1/status")
 def system_status():
     return {
@@ -48,8 +60,13 @@ def system_status():
     }
 
 
+# -----------------------------
+# DATABASE TEST
+# -----------------------------
+
 @app.get("/api/v1/database/test")
 def test_database():
+
     if not settings.database_url:
         raise HTTPException(
             status_code=503,
@@ -61,6 +78,7 @@ def test_database():
             settings.database_url,
             connect_timeout=5
         ) as connection:
+
             with connection.cursor() as cursor:
                 cursor.execute("SELECT 1")
                 result = cursor.fetchone()
@@ -77,8 +95,13 @@ def test_database():
         )
 
 
+# -----------------------------
+# OLLAMA TEST (OPTIONAL)
+# -----------------------------
+
 @app.post("/api/v1/ollama/test")
 def test_ollama(request: OllamaRequest):
+
     if not settings.ollama_api_key:
         raise HTTPException(
             status_code=503,
@@ -126,15 +149,20 @@ def test_ollama(request: OllamaRequest):
             detail=f"Ollama returned HTTP {exc.response.status_code}"
         )
 
-    except httpx.RequestError:
+    except Exception:
         raise HTTPException(
             status_code=502,
-            detail="Could not connect to Ollama"
+            detail="Ollama request failed"
         )
 
 
+# -----------------------------
+# GROQ TEST
+# -----------------------------
+
 @app.post("/api/v1/groq/test")
 def test_groq(request: OllamaRequest):
+
     if not settings.groq_api_key:
         raise HTTPException(
             status_code=503,
@@ -183,15 +211,20 @@ def test_groq(request: OllamaRequest):
             detail=f"Groq returned HTTP {exc.response.status_code}"
         )
 
-    except httpx.RequestError:
+    except Exception:
         raise HTTPException(
             status_code=502,
-            detail="Could not connect to Groq"
+            detail="Groq request failed"
         )
 
 
+# -----------------------------
+# LANGGRAPH VIDEO REQUEST ANALYSIS
+# -----------------------------
+
 @app.post("/api/v1/video-jobs/analyze")
 def analyze_video_job(request: AnalyzeRequest):
+
     try:
         result = process_video_request(
             prompt=request.prompt,
