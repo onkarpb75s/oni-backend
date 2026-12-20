@@ -1,9 +1,10 @@
 from oni.agents.video_generation import (
-    discover_video_generation_models
-)
-from oni.agents.video_generation import (
     check_video_generation_providers
 )
+from oni.agents.video_generation import (
+    discover_video_generation_models
+)
+
 from oni.agents.video_generation import ShotstackAdapter
 from oni.workflows.video_factory import run_video_factory
 from oni.agents.script import create_video_script
