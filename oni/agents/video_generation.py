@@ -103,7 +103,7 @@ class ShotstackAdapter:
             "models": video_models
         }
 
-      def select_video_model(self, requested_model=None):
+        def select_video_model(self, requested_model=None):
         models = self.discover_video_models()
 
         available_models = [
@@ -112,9 +112,7 @@ class ShotstackAdapter:
         ]
 
         if not available_models:
-            raise ValueError(
-                "No available Shotstack video models found."
-            )
+            raise ValueError("No available Shotstack video models found.")
 
         if requested_model:
             for model in available_models:
