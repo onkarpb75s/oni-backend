@@ -1,3 +1,4 @@
+from oni.agents.publishing import prepare_video_for_publishing
 from oni.agents.scheduling import schedule_video, get_due_schedules
 from oni.agents.storage import store_generated_video
 from oni.agents.model_discovery import discover_video_models
@@ -465,6 +466,23 @@ def list_due_schedules(limit: int = 20):
         raise HTTPException(
             status_code=500,
             detail="Could not retrieve due schedules"
+        )
+
+@app.post("/api/v1/publishing/prepare/{schedule_id}")
+def prepare_publishing_endpoint(schedule_id: str):
+    try:
+        return prepare_video_for_publishing(schedule_id)
+
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=str(exc)
+        )
+
+    except Exception:
+        raise HTTPException(
+            status_code=500,
+            detail="Publishing preparation failed"
         )
 
 
