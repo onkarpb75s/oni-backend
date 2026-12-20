@@ -1,3 +1,4 @@
+from oni.agents.scheduling import schedule_video, get_due_schedules
 from oni.agents.storage import store_generated_video
 from oni.agents.model_discovery import discover_video_models
 from oni.agents.quota_manager import check_video_quotas
@@ -424,6 +425,46 @@ def store_video_endpoint(
         raise HTTPException(
             status_code=500,
             detail="Video storage failed"
+        )
+
+@app.post("/api/v1/schedules")
+def create_video_schedule(
+    video_id: str,
+    platform: str,
+    scheduled_at: str,
+    timezone_name: str = "Europe/Berlin"
+):
+    try:
+        return schedule_video(
+            video_id=video_id,
+            platform=platform,
+            scheduled_at=scheduled_at,
+            timezone_name=timezone_name
+        )
+
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    except Exception:
+        raise HTTPException(
+            status_code=500,
+            detail="Schedule creation failed"
+        )
+
+
+@app.get("/api/v1/schedules/due")
+def list_due_schedules(limit: int = 20):
+    try:
+        return {
+            "system": "ONI",
+            "agent": "Scheduling Agent",
+            "schedules": get_due_schedules(limit)
+        }
+
+    except Exception:
+        raise HTTPException(
+            status_code=500,
+            detail="Could not retrieve due schedules"
         )
 
 
