@@ -4,7 +4,7 @@ from oni.agents.video_generation import (
 from oni.agents.video_generation import (
     discover_video_generation_models
 )
-
+from oni.agents.video_generation import ShotstackAdapter
 from oni.agents.video_generation import ShotstackAdapter
 from oni.workflows.video_factory import run_video_factory
 from oni.agents.script import create_video_script
@@ -702,4 +702,42 @@ def video_generation_providers_endpoint():
             status_code=502,
             detail=str(exc)
         )
+@app.post("/api/v1/video-generation/quote")
+def video_generation_quote_endpoint(payload: dict):
+    try:
+        prompt = payload.get("prompt")
+        model = payload.get("model")
+        duration = int(payload.get("duration_seconds", 5))
+
+        if not prompt or not model:
+            raise HTTPException(
+                status_code=400,
+                detail="Prompt and model are required."
+            )
+
+        adapter = ShotstackAdapter()
+
+        return adapter.estimate_cost(
+            prompt=prompt,
+            model=model,
+            duration_seconds=duration
+        )
+
+    except HTTPException:
+        raise
+
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=str(exc)
+        )
+
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=str(exc)
+        )
+
+
+
 
