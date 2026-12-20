@@ -15,9 +15,9 @@ app = FastAPI(
 )
 
 
-# -----------------------------
+# =====================================
 # REQUEST MODELS
-# -----------------------------
+# =====================================
 
 class OllamaRequest(BaseModel):
     message: str
@@ -28,9 +28,9 @@ class AnalyzeRequest(BaseModel):
     title: str = ""
 
 
-# -----------------------------
+# =====================================
 # BASIC HEALTH
-# -----------------------------
+# =====================================
 
 @app.get("/")
 def home():
@@ -45,9 +45,9 @@ def health():
     return {"status": "healthy"}
 
 
-# -----------------------------
+# =====================================
 # SYSTEM STATUS
-# -----------------------------
+# =====================================
 
 @app.get("/api/v1/status")
 def system_status():
@@ -60,9 +60,9 @@ def system_status():
     }
 
 
-# -----------------------------
+# =====================================
 # DATABASE TEST
-# -----------------------------
+# =====================================
 
 @app.get("/api/v1/database/test")
 def test_database():
@@ -95,9 +95,9 @@ def test_database():
         )
 
 
-# -----------------------------
-# OLLAMA TEST (OPTIONAL)
-# -----------------------------
+# =====================================
+# OLLAMA TEST - OPTIONAL
+# =====================================
 
 @app.post("/api/v1/ollama/test")
 def test_ollama(request: OllamaRequest):
@@ -156,9 +156,9 @@ def test_ollama(request: OllamaRequest):
         )
 
 
-# -----------------------------
+# =====================================
 # GROQ TEST
-# -----------------------------
+# =====================================
 
 @app.post("/api/v1/groq/test")
 def test_groq(request: OllamaRequest):
@@ -218,9 +218,9 @@ def test_groq(request: OllamaRequest):
         )
 
 
-# -----------------------------
+# =====================================
 # LANGGRAPH VIDEO REQUEST ANALYSIS
-# -----------------------------
+# =====================================
 
 @app.post("/api/v1/video-jobs/analyze")
 def analyze_video_job(request: AnalyzeRequest):
@@ -241,4 +241,123 @@ def analyze_video_job(request: AnalyzeRequest):
         raise HTTPException(
             status_code=500,
             detail="Video request analysis failed"
+        )
+
+
+# =====================================
+# CREATE VIDEO JOB IN NEON
+# =====================================
+
+@app.post("/api/v1/video-jobs")
+@app.post("/v1/video-jobs")
+def create_video_job(request: AnalyzeRequest):
+
+    if not settings.database_url:
+        raise HTTPException(
+            status_code=503,
+            detail="Database not configured"
+        )
+
+    try:
+        with psycopg.connect(
+            settings.database_url,
+            connect_timeout=5
+        ) as connection:
+
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    INSERT INTO video_jobs (
+                        prompt,
+                        title,
+                        status
+                    )
+                    VALUES (%s, %s, %s)
+                    RETURNING id, prompt, title, status, created_at
+                    """,
+                    (
+                        request.prompt,
+                        request.title,
+                        "pending"
+                    )
+                )
+
+                job = cursor.fetchone()
+
+        return {
+            "system": "ONI",
+            "message": "Video job created successfully",
+            "job": {
+                "id": str(job[0]),
+                "prompt": job[1],
+                "title": job[2],
+                "status": job[3],
+                "created_at": job[4].isoformat()
+            }
+        }
+
+    except Exception:
+        raise HTTPException(
+            status_code=500,
+            detail="Could not create video job"
+        )
+
+
+# =====================================
+# RETRIEVE VIDEO JOB
+# =====================================
+
+@app.get("/api/v1/video-jobs/{job_id}")
+def get_video_job(job_id: str):
+
+    if not settings.database_url:
+        raise HTTPException(
+            status_code=503,
+            detail="Database not configured"
+        )
+
+    try:
+        with psycopg.connect(
+            settings.database_url,
+            connect_timeout=5
+        ) as connection:
+
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT id, prompt, title, status,
+                           selected_model, error_message,
+                           created_at, updated_at
+                    FROM video_jobs
+                    WHERE id = %s
+                    """,
+                    (job_id,)
+                )
+
+                job = cursor.fetchone()
+
+        if not job:
+            raise HTTPException(
+                status_code=404,
+                detail="Video job not found"
+            )
+
+        return {
+            "id": str(job[0]),
+            "prompt": job[1],
+            "title": job[2],
+            "status": job[3],
+            "selected_model": job[4],
+            "error_message": job[5],
+            "created_at": job[6].isoformat() if job[6] else None,
+            "updated_at": job[7].isoformat() if job[7] else None
+        }
+
+    except HTTPException:
+        raise
+
+    except Exception:
+        raise HTTPException(
+            status_code=500,
+            detail="Could not retrieve video job"
         )
