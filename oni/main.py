@@ -1,74 +1,11 @@
 
-from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel
-from oni.config import settings
-import psycopg
-import httpx
-
-app = FastAPI(
-    title="ONI AI Video Factory",
-    description="Central backend for ONI AI agents",
-    version="1.0.0"
-)
-
-
-class OllamaRequest(BaseModel):
-    message: str
-
-
-@app.get("/")
-def home():
-    return {
-        "system": "ONI",
-        "message": "ONI AI Video Factory backend is running"
-    }
-
-
-@app.get("/health")
-def health():
-    return {"status": "healthy"}
-
-
-@app.get("/api/v1/status")
-def system_status():
-    return {
-        "oni": "online",
-        "database_configured": bool(settings.database_url),
-        "ollama_configured": bool(settings.ollama_api_key),
-        "blob_configured": bool(settings.blob_read_write_token)
-    }
-
-
-@app.get("/api/v1/database/test")
-def test_database():
-    if not settings.database_url:
-        raise HTTPException(503, "Database not configured")
-
-    try:
-        with psycopg.connect(
-            settings.database_url,
-            connect_timeout=5
-        ) as connection:
-            with connection.cursor() as cursor:
-                cursor.execute("SELECT 1")
-                result = cursor.fetchone()
-
-        return {
-            "database": "connected",
-            "test_query": result[0]
-        }
-
-    except Exception:
-        raise HTTPException(503, "Database connection failed")
-
-
-@app.post("/api/v1/ollama/test")
-def test_ollama(request: OllamaRequest):
-    if not settings.ollama_api_key:
-        raise HTTPException(503, "Ollama API key not configured")
+@app.post("/api/v1/groq/test")
+def test_groq(request: OllamaRequest):
+    if not settings.groq_api_key:
+        raise HTTPException(503, "Groq API key not configured")
 
     payload = {
-        "model": settings.ollama_model,
+        "model": settings.groq_model,
         "messages": [
             {
                 "role": "system",
@@ -84,9 +21,9 @@ def test_ollama(request: OllamaRequest):
 
     try:
         response = httpx.post(
-            settings.ollama_chat_completions_url,
+            settings.groq_chat_completions_url,
             headers={
-                "Authorization": f"Bearer {settings.ollama_api_key}",
+                "Authorization": f"Bearer {settings.groq_api_key}",
                 "Content-Type": "application/json"
             },
             json=payload,
@@ -98,18 +35,19 @@ def test_ollama(request: OllamaRequest):
 
         return {
             "status": "success",
-            "model": settings.ollama_model,
+            "provider": "Groq",
+            "model": settings.groq_model,
             "response": data["choices"][0]["message"]["content"]
         }
 
     except httpx.HTTPStatusError as exc:
         raise HTTPException(
             status_code=502,
-            detail=f"Ollama returned HTTP {exc.response.status_code}"
+            detail=f"Groq returned HTTP {exc.response.status_code}"
         )
 
     except Exception:
         raise HTTPException(
             status_code=502,
-            detail="Could not complete the Ollama request"
+            detail="Could not complete the Groq request"
         )
