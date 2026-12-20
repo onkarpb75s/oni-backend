@@ -712,42 +712,46 @@ def video_generation_providers_endpoint():
             status_code=502,
             detail=str(exc)
         )
-@app.post("/api/v1/video-generation/quote")
-def video_generation_quote_endpoint(payload: dict):
+@app.post("/api/v1/video-generation/generate")
+def video_generation_endpoint(payload: dict):
     try:
-        prompt = payload.get("prompt")
+        scenes = payload.get("scenes", [])
         model = payload.get("model")
-        duration = int(payload.get("duration_seconds", 5))
+        resolution = payload.get("resolution", "hd")
 
-        if not prompt or not model:
+        # Require explicit approval before starting a render.
+        if payload.get("confirm_generation") is not True:
             raise HTTPException(
                 status_code=400,
-                detail="Prompt and model are required."
+                detail="Explicit generation approval is required."
+            )
+
+        if not scenes:
+            raise HTTPException(
+                status_code=400,
+                detail="At least one scene is required."
             )
 
         adapter = ShotstackAdapter()
 
-        return adapter.estimate_cost(
-            prompt=prompt,
+        result = adapter.submit_generation(
+            scenes=scenes,
             model=model,
-            duration_seconds=duration
+            resolution=resolution
         )
+
+        return {
+            "system": "ONI",
+            "status": "success",
+            "generation": result
+        }
 
     except HTTPException:
         raise
-
     except ValueError as exc:
-        raise HTTPException(
-            status_code=400,
-            detail=str(exc)
-        )
-
+        raise HTTPException(status_code=400, detail=str(exc))
     except Exception as exc:
         raise HTTPException(
             status_code=502,
-            detail=str(exc)
+            detail=f"Video generation failed: {str(exc)[:300]}"
         )
-
-
-
-
