@@ -158,6 +158,7 @@ def test_groq(request: OllamaRequest):
         raise HTTPException(
             502,
             f"Groq returned HTTP {exc.response.status_code}"
+        )
     class AnalyzeRequest(BaseModel):
     prompt: str
     title: str = ""
