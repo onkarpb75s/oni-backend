@@ -158,10 +158,9 @@ def test_groq(request: OllamaRequest):
             502,
             f"Groq returned HTTP {exc.response.status_code}"
         )
-    class AnalyzeRequest(BaseModel):
+class AnalyzeRequest(BaseModel):
     prompt: str
     title: str = ""
-
 
 @app.post("/api/v1/video-jobs/analyze")
  def analyze_video_job(request: AnalyzeRequest):
