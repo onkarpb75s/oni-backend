@@ -7,6 +7,20 @@ class Settings:
 
     oni_api_key: str = os.getenv("ONI_API_KEY", "")
 
+    # Groq AI configuration
+    groq_api_key: str = os.getenv("GROQ_API_KEY", "")
+
+    groq_chat_completions_url: str = os.getenv(
+        "GROQ_CHAT_COMPLETIONS_URL",
+        "https://api.groq.com/openai/v1/chat/completions"
+    )
+
+    groq_model: str = os.getenv(
+        "GROQ_MODEL",
+        "openai/gpt-oss-20b"
+    )
+
+    # Keep Ollama configuration for fallback
     ollama_api_key: str = os.getenv("OLLAMA_API_KEY", "")
 
     ollama_chat_completions_url: str = os.getenv(
@@ -19,6 +33,7 @@ class Settings:
         "deepseek-v4.1-flash"
     )
 
+    # Vercel Blob storage
     blob_read_write_token: str = os.getenv(
         "BLOB_READ_WRITE_TOKEN",
         ""
