@@ -611,6 +611,7 @@ class VideoQuoteRequest(BaseModel):
     scenes: list[VideoQuoteScene]
     model: str | None = None
 
+
 @app.post("/api/v1/video-generation/quote")
 def video_generation_quote_endpoint(
     request: VideoQuoteRequest
@@ -630,42 +631,53 @@ def video_generation_quote_endpoint(
 
         adapter = ShotstackAdapter()
 
-        selected_model = adapter.select_video_model(
+        # The adapter returns a model ID string.
+        model_id = adapter.select_video_model(
             request.model
         )
 
-        model_id = selected_model["model"]
-
         scene_quotes = []
         total_credits = 0.0
+        total_duration = 0
 
         for index, scene in enumerate(request.scenes):
-            if not scene.prompt.strip():
+
+            if not scene.prompt or not scene.prompt.strip():
                 raise HTTPException(
                     status_code=400,
                     detail=f"Scene {index + 1} has an empty prompt."
                 )
 
-            if not 1 <= scene.duration_seconds <= 30:
+            duration = scene.duration_seconds
+
+            if not 1 <= duration <= 30:
                 raise HTTPException(
                     status_code=400,
-                    detail=f"Scene {index + 1} duration must be between 1 and 30 seconds."
+                    detail=(
+                        f"Scene {index + 1} duration "
+                        "must be between 1 and 30 seconds."
+                    )
                 )
 
-            quote = adapter.estimate_generation_cost(
+            # Use the actual method in ShotstackAdapter.
+            quote = adapter.estimate_cost(
                 prompt=scene.prompt,
                 model=model_id,
-                duration_seconds=scene.duration_seconds
+                duration_seconds=duration
             )
 
-            credits = float(quote["credits"])
+            credits = float(
+                quote["estimated_credits"]
+            )
+
             total_credits += credits
+            total_duration += duration
 
             scene_quotes.append({
                 "scene": index + 1,
-                "duration_seconds": scene.duration_seconds,
+                "duration_seconds": duration,
                 "estimated_credits": credits,
-                "ceiling": quote.get("ceiling", False)
+                "ceiling": quote.get("ceiling")
             })
 
         return {
@@ -673,10 +685,7 @@ def video_generation_quote_endpoint(
             "provider": "Shotstack",
             "model": model_id,
             "scene_count": len(scene_quotes),
-            "total_duration_seconds": sum(
-                scene.duration_seconds
-                for scene in request.scenes
-            ),
+            "total_duration_seconds": total_duration,
             "estimated_total_credits": round(
                 total_credits, 4
             ),
@@ -691,8 +700,9 @@ def video_generation_quote_endpoint(
     except Exception as exc:
         raise HTTPException(
             status_code=502,
-            detail=f"Credit estimation failed: {str(exc)[:200]}"
+            detail=f"Video quote failed: {str(exc)[:500]}"
         )
+
 @app.get("/api/v1/video-generation/providers")
 def video_generation_providers_endpoint():
     try:
