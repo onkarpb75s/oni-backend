@@ -607,6 +607,87 @@ class VideoQuoteRequest(BaseModel):
     scenes: list[VideoQuoteScene]
     model: str | None = None
 
+@app.post("/api/v1/video-generation/quote")
+def video_generation_quote_endpoint(
+    request: VideoQuoteRequest
+):
+    try:
+        if not request.scenes:
+            raise HTTPException(
+                status_code=400,
+                detail="At least one scene is required."
+            )
 
+        if len(request.scenes) > 20:
+            raise HTTPException(
+                status_code=400,
+                detail="Maximum 20 scenes per quote."
+            )
+
+        adapter = ShotstackAdapter()
+
+        selected_model = adapter.select_video_model(
+            request.model
+        )
+
+        model_id = selected_model["model"]
+
+        scene_quotes = []
+        total_credits = 0.0
+
+        for index, scene in enumerate(request.scenes):
+            if not scene.prompt.strip():
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Scene {index + 1} has an empty prompt."
+                )
+
+            if not 1 <= scene.duration_seconds <= 30:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Scene {index + 1} duration must be between 1 and 30 seconds."
+                )
+
+            quote = adapter.estimate_generation_cost(
+                prompt=scene.prompt,
+                model=model_id,
+                duration_seconds=scene.duration_seconds
+            )
+
+            credits = float(quote["credits"])
+            total_credits += credits
+
+            scene_quotes.append({
+                "scene": index + 1,
+                "duration_seconds": scene.duration_seconds,
+                "estimated_credits": credits,
+                "ceiling": quote.get("ceiling", False)
+            })
+
+        return {
+            "status": "quote_ready",
+            "provider": "Shotstack",
+            "model": model_id,
+            "scene_count": len(scene_quotes),
+            "total_duration_seconds": sum(
+                scene.duration_seconds
+                for scene in request.scenes
+            ),
+            "estimated_total_credits": round(
+                total_credits, 4
+            ),
+            "scenes": scene_quotes,
+            "generation_started": False,
+            "approval_required": True
+        }
+
+    except HTTPException:
+        raise
+
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Credit estimation failed: {str(exc)[:200]}"
+        )
 
 
