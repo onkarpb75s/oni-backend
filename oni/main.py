@@ -1,4 +1,5 @@
 from oni.agents.model_discovery import discover_video_models
+from oni.agents.quota_manager import check_video_quotas
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 from oni.config import settings
@@ -382,7 +383,22 @@ def discover_models():
             status_code=500,
             detail="Model discovery failed"
         )
+@app.post("/api/v1/models/check-quotas")
+def check_model_quotas():
+    try:
+        result = check_video_quotas()
 
+        return {
+            "system": "ONI",
+            "agent": "Quota Manager Agent",
+            "result": result
+        }
+
+    except Exception:
+        raise HTTPException(
+            status_code=500,
+            detail="Quota verification failed"
+        )
 
 
 
