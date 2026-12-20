@@ -1,3 +1,4 @@
+from oni.agents.script import create_video_script
 from oni.agents.monitoring import record_agent_event, monitor_video_job
 from oni.agents.publishing import prepare_video_for_publishing
 from oni.agents.scheduling import schedule_video, get_due_schedules
@@ -519,5 +520,27 @@ def get_monitoring_status(job_id: str):
             status_code=500,
             detail="Monitoring request failed"
         )
-
+@app.post("/api/v1/scripts/generate")
+def generate_script_endpoint(
+    prompt: str,
+    duration_seconds: int = 30,
+    style: str = "cinematic",
+    target_platform: str = "youtube"
+):
+    try:
+        return create_video_script(
+            prompt=prompt,
+            duration_seconds=duration_seconds,
+            style=style,
+            target_platform=target_platform
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+    except Exception:
+        raise HTTPException(
+            status_code=500,
+            detail="Script generation failed"
+        )
 
