@@ -571,10 +571,95 @@ class ShotstackAdapter(VideoProviderAdapter):
         }
 
 class MagicHourProviderAdapter(VideoProviderAdapter):
+
+    provider_name = "magic_hour"
+
+    def discover_models(self):
+
+        return {
+            "provider": self.provider_name,
+            "status": "available",
+            "models": ["ltx-2.5"],
+            "note": "Models require account and quota verification."
+        }
+
+    def check_access(self):
+
+        try:
+            balance = check_magic_hour_balance()
+
+            return {
+                "provider": self.provider_name,
+                "status": "available",
+                "balance": balance
+            }
+
+        except Exception as exc:
+            return {
+                "provider": self.provider_name,
+                "status": "error",
+                "error": str(exc)
+            }
+
+    def estimate_cost(
+        self,
+        prompt: str,
+        model: str,
+        duration_seconds: int
+    ):
+
+        return estimate_magic_hour_video_cost(
+            prompt=prompt,
+            duration_seconds=duration_seconds,
+            model=model or "ltx-2.5",
+            resolution="480p",
+            audio=False
+        )
+
+    def submit_generation(
+        self,
+        scenes,
+        model=None,
+        resolution="480p"
+    ):
+
+        # Safety: estimate only. Do not spend credits.
+        total_duration = sum(
+            int(scene.get("duration_seconds", 0))
+            for scene in scenes
+        )
+
+        combined_prompt = "\n".join(
+            scene.get("prompt", "")
+            or scene.get("video_generation_prompt", "")
+            for scene in scenes
+        )
+
+        estimate = self.estimate_cost(
+            prompt=combined_prompt,
+            model=model or "ltx-2.5",
+            duration_seconds=total_duration
+        )
+
+        return {
+            "provider": self.provider_name,
+            "status": "approval_required",
+            "generation_started": False,
+            "estimated_cost": estimate,
+            "message": (
+                "Generation has not started. "
+                "Explicit approval is required."
+            )
+        }
+
+    def get_generation_status(self, job_id):
+
+        return check_magic_hour_video_status(job_id)
+
+
 # ============================================================
 # 4. UNIVERSAL PROVIDER REGISTRY
 # ============================================================
-
 class VideoProviderRegistry:
     """
     Registers and manages all video generation providers.
