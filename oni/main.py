@@ -4,7 +4,7 @@ import psycopg
 
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
-
+from oni.agents.storage import store_magic_hour_video
 from oni.config import settings
 from oni.workflows.intake import process_video_request
 from oni.workflows.video_factory import run_video_factory
@@ -1022,4 +1022,45 @@ def magic_hour_generate_endpoint(payload: dict):
         raise HTTPException(
             status_code=502,
             detail=f"Magic Hour generation failed: {str(exc)[:300]}"
+        )
+
+# =====================================
+# MAGIC HOUR - STORE GENERATED VIDEO
+# =====================================
+
+@app.post("/api/v1/videos/store-magic-hour")
+def store_magic_hour_video_endpoint(payload: dict):
+
+    try:
+        video_url = payload.get("video_url")
+
+        if not video_url:
+            raise HTTPException(
+                status_code=400,
+                detail="Magic Hour video URL is required."
+            )
+
+        duration = payload.get("duration_seconds", 5)
+        resolution = payload.get("resolution", "854x480")
+
+        result = store_magic_hour_video(
+            video_url=video_url,
+            job_id=None,
+            duration_seconds=duration,
+            resolution=resolution
+        )
+
+        return {
+            "system": "ONI",
+            "agent": "Storage Agent",
+            "result": result
+        }
+
+    except HTTPException:
+        raise
+
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Video storage failed: {str(exc)[:300]}"
         )
