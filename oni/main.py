@@ -32,7 +32,8 @@ from oni.agents.quota_manager import check_video_quotas
 from oni.agents.magic_hour import (
     check_magic_hour_balance,
     estimate_magic_hour_video_cost,
-    check_magic_hour_video_status
+    check_magic_hour_video_status,
+    generate_magic_hour_video
 )
 
 
