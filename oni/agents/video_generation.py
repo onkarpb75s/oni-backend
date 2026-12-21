@@ -509,7 +509,7 @@ class ShotstackAdapter(VideoProviderAdapter):
             "error": result.get("error"),
             "response": result
         }
-# ============================================================
+        # ============================================================
 # 4. MAGIC HOUR PROVIDER ADAPTER
 # ============================================================
 
@@ -882,65 +882,64 @@ class VideoGenerationAgent:
         )
 
 
-    # ============================================================
-    # 7. GLOBAL ONI AGENT
-    # ============================================================
-    
-    video_generation_agent = VideoGenerationAgent()
-    
-    
-    # ============================================================
-    # 8. PUBLIC FUNCTIONS FOR MAIN.PY AND LANGGRAPH
-    # ============================================================
-    
-    def discover_video_generation_models():
-    
-        return video_generation_agent.discover_models()
-    
-    
-    def check_video_generation_providers():
-    
-        return video_generation_agent.check_providers()
-    
-    
-    def list_video_generation_providers():
-    
-        return video_generation_agent.available_providers()
-    
-    
-    def generate_video_from_script(
-        script_result,
-        requested_model=None,
-        provider_name="shotstack",
-        resolution="hd"
-    ):
-    
-        return video_generation_agent.generate_from_script(
-            script_result=script_result,
-            requested_model=requested_model,
-            provider_name=provider_name,
-            resolution=resolution
-        )
-    
-    
-    def generate_video(
-        prompt,
-        provider=None
-    ):
-    
-        return video_generation_agent.generate(
-            prompt=prompt,
-            provider=provider
-        )
-    
-    
-    def check_video_generation_status(
-        render_id,
-        provider_name="shotstack"
-    ):
-    
-        return video_generation_agent.check_status(
-            render_id=render_id,
-            provider_name=provider_name
-        )        
-            
+# ============================================================
+# 7. GLOBAL ONI AGENT
+# ============================================================
+
+video_generation_agent = VideoGenerationAgent()
+
+
+# ============================================================
+# 8. PUBLIC FUNCTIONS FOR MAIN.PY AND LANGGRAPH
+# ============================================================
+
+def discover_video_generation_models():
+
+    return video_generation_agent.discover_models()
+
+
+def check_video_generation_providers():
+
+    return video_generation_agent.check_providers()
+
+
+def list_video_generation_providers():
+
+    return video_generation_agent.available_providers()
+
+
+def generate_video_from_script(
+    script_result,
+    requested_model=None,
+    provider_name="shotstack",
+    resolution="hd"
+):
+
+    return video_generation_agent.generate_from_script(
+        script_result=script_result,
+        requested_model=requested_model,
+        provider_name=provider_name,
+        resolution=resolution
+    )
+
+
+def generate_video(
+    prompt,
+    provider=None
+):
+
+    return video_generation_agent.generate(
+        prompt=prompt,
+        provider=provider
+    )
+
+
+def check_video_generation_status(
+    render_id,
+    provider_name="shotstack"
+):
+
+    return video_generation_agent.check_status(
+        render_id=render_id,
+        provider_name=provider_name
+    )
