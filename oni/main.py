@@ -973,3 +973,53 @@ def magic_hour_status_endpoint(project_id: str):
             status_code=502,
             detail="Magic Hour status check failed"
         )
+# =====================================
+# MAGIC HOUR - VIDEO GENERATION
+# =====================================
+
+@app.post("/api/v1/magic-hour/generate")
+def magic_hour_generate_endpoint(payload: dict):
+
+    try:
+        prompt = payload.get("prompt", "")
+        duration = payload.get("duration_seconds", 5)
+        model = payload.get("model", "ltx-2.5")
+        resolution = payload.get("resolution", "480p")
+        audio = payload.get("audio", False)
+        confirm = payload.get("confirm_generation", False)
+
+        if not isinstance(prompt, str) or not prompt.strip():
+            raise HTTPException(
+                status_code=400,
+                detail="A valid prompt is required."
+            )
+
+        if not isinstance(duration, int) or not 1 <= duration <= 60:
+            raise HTTPException(
+                status_code=400,
+                detail="Duration must be between 1 and 60 seconds."
+            )
+
+        result = generate_magic_hour_video(
+            prompt=prompt,
+            duration_seconds=duration,
+            model=model,
+            resolution=resolution,
+            audio=audio,
+            confirm_generation=confirm
+        )
+
+        return {
+            "system": "ONI",
+            "agent": "Video Generation Agent",
+            "result": result
+        }
+
+    except HTTPException:
+        raise
+
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Magic Hour generation failed: {str(exc)[:300]}"
+        )
