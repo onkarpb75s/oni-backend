@@ -1,32 +1,45 @@
-from oni.agents.video_generation import (
-    check_video_generation_providers
-)
-from oni.agents.video_generation import (
-    discover_video_generation_models
-)
-from oni.agents.video_generation import ShotstackAdapter
-from oni.agents.video_generation import ShotstackAdapter
+
+import httpx
+import psycopg
+
+from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel
+
+from oni.config import settings
+from oni.workflows.intake import process_video_request
 from oni.workflows.video_factory import run_video_factory
+
+from oni.agents.video_generation import (
+    check_video_generation_providers,
+    discover_video_generation_models,
+    ShotstackAdapter
+)
+
 from oni.agents.script import create_video_script
-from oni.agents.monitoring import record_agent_event, monitor_video_job
+from oni.agents.monitoring import (
+    record_agent_event,
+    monitor_video_job
+)
 from oni.agents.publishing import prepare_video_for_publishing
-from oni.agents.scheduling import schedule_video, get_due_schedules
+from oni.agents.scheduling import (
+    schedule_video,
+    get_due_schedules
+)
 from oni.agents.storage import store_generated_video
 from oni.agents.model_discovery import discover_video_models
 from oni.agents.quota_manager import check_video_quotas
-from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel
-from oni.config import settings
-from oni.workflows.intake import process_video_request
 
-import psycopg
-import httpx
+from oni.agents.magic_hour import (
+    check_magic_hour_balance,
+    estimate_magic_hour_video_cost,
+    check_magic_hour_video_status
+)
 
 
 app = FastAPI(
     title="ONI AI Video Factory",
     description="Central backend for ONI AI agents",
-    version="1.0.0"
+    version="1.1.0"
 )
 
 
@@ -41,13 +54,25 @@ class OllamaRequest(BaseModel):
 class AnalyzeRequest(BaseModel):
     prompt: str
     title: str = ""
-    
+
+
 class VideoFactoryRequest(BaseModel):
     prompt: str
     title: str = ""
     duration_seconds: int = 30
     style: str = "cinematic"
     target_platform: str = "youtube"
+
+
+class VideoQuoteScene(BaseModel):
+    prompt: str
+    duration_seconds: int = 5
+
+
+class VideoQuoteRequest(BaseModel):
+    scenes: list[VideoQuoteScene]
+    model: str | None = None
+
 
 # =====================================
 # BASIC HEALTH
@@ -382,6 +407,8 @@ def get_video_job(job_id: str):
             status_code=500,
             detail="Could not retrieve video job"
         )
+
+
 # =====================================
 # MODEL DISCOVERY AGENT
 # =====================================
@@ -403,8 +430,15 @@ def discover_models():
             status_code=500,
             detail="Model discovery failed"
         )
+
+
+# =====================================
+# QUOTA MANAGER AGENT
+# =====================================
+
 @app.post("/api/v1/models/check-quotas")
 def check_model_quotas():
+
     try:
         result = check_video_quotas()
 
@@ -419,6 +453,12 @@ def check_model_quotas():
             status_code=500,
             detail="Quota verification failed"
         )
+
+
+# =====================================
+# VIDEO STORAGE
+# =====================================
+
 @app.post("/api/v1/videos/store")
 def store_video_endpoint(
     file_path: str,
@@ -426,6 +466,7 @@ def store_video_endpoint(
     duration_seconds: float = None,
     resolution: str = None
 ):
+
     try:
         result = store_generated_video(
             file_path=file_path,
@@ -445,6 +486,11 @@ def store_video_endpoint(
             detail="Video storage failed"
         )
 
+
+# =====================================
+# SCHEDULING AGENT
+# =====================================
+
 @app.post("/api/v1/schedules")
 def create_video_schedule(
     video_id: str,
@@ -452,6 +498,7 @@ def create_video_schedule(
     scheduled_at: str,
     timezone_name: str = "Europe/Berlin"
 ):
+
     try:
         return schedule_video(
             video_id=video_id,
@@ -461,7 +508,10 @@ def create_video_schedule(
         )
 
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
+        raise HTTPException(
+            status_code=400,
+            detail=str(exc)
+        )
 
     except Exception:
         raise HTTPException(
@@ -472,6 +522,7 @@ def create_video_schedule(
 
 @app.get("/api/v1/schedules/due")
 def list_due_schedules(limit: int = 20):
+
     try:
         return {
             "system": "ONI",
@@ -485,8 +536,14 @@ def list_due_schedules(limit: int = 20):
             detail="Could not retrieve due schedules"
         )
 
+
+# =====================================
+# PUBLISHING AGENT
+# =====================================
+
 @app.post("/api/v1/publishing/prepare/{schedule_id}")
 def prepare_publishing_endpoint(schedule_id: str):
+
     try:
         return prepare_video_for_publishing(schedule_id)
 
@@ -501,6 +558,12 @@ def prepare_publishing_endpoint(schedule_id: str):
             status_code=500,
             detail="Publishing preparation failed"
         )
+
+
+# =====================================
+# MONITORING AGENT
+# =====================================
+
 @app.post("/api/v1/monitoring/log")
 def create_monitoring_log(
     agent_name: str,
@@ -508,6 +571,7 @@ def create_monitoring_log(
     status: str,
     job_id: str = None
 ):
+
     try:
         return record_agent_event(
             agent_name=agent_name,
@@ -515,8 +579,13 @@ def create_monitoring_log(
             status=status,
             job_id=job_id
         )
+
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
+        raise HTTPException(
+            status_code=400,
+            detail=str(exc)
+        )
+
     except Exception:
         raise HTTPException(
             status_code=500,
@@ -526,15 +595,27 @@ def create_monitoring_log(
 
 @app.get("/api/v1/monitoring/jobs/{job_id}")
 def get_monitoring_status(job_id: str):
+
     try:
         return monitor_video_job(job_id)
+
     except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc))
+        raise HTTPException(
+            status_code=404,
+            detail=str(exc)
+        )
+
     except Exception:
         raise HTTPException(
             status_code=500,
             detail="Monitoring request failed"
         )
+
+
+# =====================================
+# SCRIPT GENERATION
+# =====================================
+
 @app.post("/api/v1/scripts/generate")
 def generate_script_endpoint(
     prompt: str,
@@ -542,6 +623,7 @@ def generate_script_endpoint(
     style: str = "cinematic",
     target_platform: str = "youtube"
 ):
+
     try:
         return create_video_script(
             prompt=prompt,
@@ -549,19 +631,35 @@ def generate_script_endpoint(
             style=style,
             target_platform=target_platform
         )
+
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
+        raise HTTPException(
+            status_code=400,
+            detail=str(exc)
+        )
+
     except RuntimeError as exc:
-        raise HTTPException(status_code=502, detail=str(exc))
+        raise HTTPException(
+            status_code=502,
+            detail=str(exc)
+        )
+
     except Exception:
         raise HTTPException(
             status_code=500,
             detail="Script generation failed"
         )
+
+
+# =====================================
+# ONI VIDEO FACTORY
+# =====================================
+
 @app.post("/api/v1/video-factory/run")
 def run_oni_video_factory(request: VideoFactoryRequest):
+
     try:
-        if request.duration_seconds < 5 or request.duration_seconds > 180:
+        if not 5 <= request.duration_seconds <= 180:
             raise HTTPException(
                 status_code=400,
                 detail="Duration must be between 5 and 180 seconds"
@@ -585,15 +683,25 @@ def run_oni_video_factory(request: VideoFactoryRequest):
         raise
 
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
+        raise HTTPException(
+            status_code=400,
+            detail=str(exc)
+        )
 
     except Exception:
         raise HTTPException(
             status_code=500,
             detail="ONI video factory execution failed"
         )
+
+
+# =====================================
+# SHOTSTACK MODEL DISCOVERY
+# =====================================
+
 @app.get("/api/v1/video-generation/models")
 def discover_video_models_endpoint():
+
     try:
         return discover_video_generation_models()
 
@@ -602,20 +710,15 @@ def discover_video_models_endpoint():
             status_code=502,
             detail=f"Shotstack model discovery failed: {str(exc)[:200]}"
         )
-class VideoQuoteScene(BaseModel):
-    prompt: str
-    duration_seconds: int = 5
 
 
-class VideoQuoteRequest(BaseModel):
-    scenes: list[VideoQuoteScene]
-    model: str | None = None
-
+# =====================================
+# SHOTSTACK VIDEO QUOTE
+# =====================================
 
 @app.post("/api/v1/video-generation/quote")
-def video_generation_quote_endpoint(
-    request: VideoQuoteRequest
-):
+def video_generation_quote_endpoint(request: VideoQuoteRequest):
+
     try:
         if not request.scenes:
             raise HTTPException(
@@ -630,11 +733,7 @@ def video_generation_quote_endpoint(
             )
 
         adapter = ShotstackAdapter()
-
-        # The adapter returns a model ID string.
-        model_id = adapter.select_video_model(
-            request.model
-        )
+        model_id = adapter.select_video_model(request.model)
 
         scene_quotes = []
         total_credits = 0.0
@@ -642,7 +741,7 @@ def video_generation_quote_endpoint(
 
         for index, scene in enumerate(request.scenes):
 
-            if not scene.prompt or not scene.prompt.strip():
+            if not scene.prompt.strip():
                 raise HTTPException(
                     status_code=400,
                     detail=f"Scene {index + 1} has an empty prompt."
@@ -653,22 +752,16 @@ def video_generation_quote_endpoint(
             if not 1 <= duration <= 30:
                 raise HTTPException(
                     status_code=400,
-                    detail=(
-                        f"Scene {index + 1} duration "
-                        "must be between 1 and 30 seconds."
-                    )
+                    detail=f"Scene {index + 1} duration must be between 1 and 30 seconds."
                 )
 
-            # Use the actual method in ShotstackAdapter.
             quote = adapter.estimate_cost(
                 prompt=scene.prompt,
                 model=model_id,
                 duration_seconds=duration
             )
 
-            credits = float(
-                quote["estimated_credits"]
-            )
+            credits = float(quote["estimated_credits"])
 
             total_credits += credits
             total_duration += duration
@@ -686,9 +779,7 @@ def video_generation_quote_endpoint(
             "model": model_id,
             "scene_count": len(scene_quotes),
             "total_duration_seconds": total_duration,
-            "estimated_total_credits": round(
-                total_credits, 4
-            ),
+            "estimated_total_credits": round(total_credits, 4),
             "scenes": scene_quotes,
             "generation_started": False,
             "approval_required": True
@@ -703,23 +794,36 @@ def video_generation_quote_endpoint(
             detail=f"Video quote failed: {str(exc)[:500]}"
         )
 
+
+# =====================================
+# VIDEO GENERATION PROVIDERS
+# =====================================
+
 @app.get("/api/v1/video-generation/providers")
 def video_generation_providers_endpoint():
+
     try:
         return check_video_generation_providers()
+
     except Exception as exc:
         raise HTTPException(
             status_code=502,
             detail=str(exc)
         )
+
+
+# =====================================
+# SHOTSTACK VIDEO GENERATION
+# =====================================
+
 @app.post("/api/v1/video-generation/generate")
 def video_generation_endpoint(payload: dict):
+
     try:
         scenes = payload.get("scenes", [])
         model = payload.get("model")
         resolution = payload.get("resolution", "hd")
 
-        # Require explicit approval before starting a render.
         if payload.get("confirm_generation") is not True:
             raise HTTPException(
                 status_code=400,
@@ -748,10 +852,123 @@ def video_generation_endpoint(payload: dict):
 
     except HTTPException:
         raise
+
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
+        raise HTTPException(
+            status_code=400,
+            detail=str(exc)
+        )
+
     except Exception as exc:
         raise HTTPException(
             status_code=502,
             detail=f"Video generation failed: {str(exc)[:300]}"
+        )
+
+
+# =====================================
+# MAGIC HOUR - ACCOUNT BALANCE
+# =====================================
+
+@app.get("/api/v1/magic-hour/balance")
+def magic_hour_balance_endpoint():
+
+    try:
+        return check_magic_hour_balance()
+
+    except httpx.HTTPStatusError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Magic Hour returned HTTP {exc.response.status_code}"
+        )
+
+    except RuntimeError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail=str(exc)
+        )
+
+    except Exception:
+        raise HTTPException(
+            status_code=502,
+            detail="Magic Hour balance check failed"
+        )
+
+
+# =====================================
+# MAGIC HOUR - COST ESTIMATE
+# =====================================
+
+@app.post("/api/v1/magic-hour/estimate")
+def magic_hour_estimate_endpoint(payload: dict):
+
+    try:
+        prompt = payload.get("prompt", "")
+        duration = payload.get("duration_seconds", 5)
+        model = payload.get("model", "ltx-2.5")
+        resolution = payload.get("resolution", "480p")
+        audio = payload.get("audio", False)
+
+        if not isinstance(prompt, str) or not prompt.strip():
+            raise HTTPException(
+                status_code=400,
+                detail="A valid prompt is required."
+            )
+
+        if not isinstance(duration, int) or not 1 <= duration <= 60:
+            raise HTTPException(
+                status_code=400,
+                detail="Duration must be between 1 and 60 seconds."
+            )
+
+        return estimate_magic_hour_video_cost(
+            prompt=prompt,
+            duration_seconds=duration,
+            model=model,
+            resolution=resolution,
+            audio=audio
+        )
+
+    except HTTPException:
+        raise
+
+    except httpx.HTTPStatusError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Magic Hour returned HTTP {exc.response.status_code}"
+        )
+
+    except Exception:
+        raise HTTPException(
+            status_code=502,
+            detail="Magic Hour cost estimate failed"
+        )
+
+
+# =====================================
+# MAGIC HOUR - GENERATION STATUS
+# =====================================
+
+@app.get("/api/v1/magic-hour/status/{project_id}")
+def magic_hour_status_endpoint(project_id: str):
+
+    try:
+        return check_magic_hour_video_status(project_id)
+
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=str(exc)
+        )
+
+    except httpx.HTTPStatusError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Magic Hour returned HTTP {exc.response.status_code}"
+        )
+
+    except Exception:
+        raise HTTPException(
+            status_code=502,
+            detail="Magic Hour status check failed"
         )
