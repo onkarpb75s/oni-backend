@@ -6,15 +6,15 @@ from typing import Any, Dict, Optional
 
 class MagicHourAdapter:
     """
-    ONI integration for Magic Hour video generation.
+    ONI integration for Magic Hour.
 
     Supports:
     - Account credit balance
-    - Video generation cost estimates
+    - Video cost estimates
     - Text-to-video submission
     - Asynchronous project status checks
 
-    Never enables paid billing or automatic reload.
+    Generation always requires explicit approval.
     """
 
     BASE_URL = "https://api.magichour.ai"
@@ -35,14 +35,19 @@ class MagicHourAdapter:
             "Accept": "application/json"
         }
 
-    def _request(self, method, endpoint, payload=None):
-        url = f"{self.BASE_URL}{endpoint}"
-
+    def _request(
+        self,
+        method,
+        endpoint,
+        payload=None,
+        params=None
+    ):
         response = httpx.request(
             method=method,
-            url=url,
+            url=f"{self.BASE_URL}{endpoint}",
             headers=self._headers(),
             json=payload,
+            params=params,
             timeout=self.timeout
         )
 
@@ -54,28 +59,35 @@ class MagicHourAdapter:
         return response.json()
 
     # --------------------------------------------------
-    # 1. CHECK ACCOUNT CREDITS
+    # 1. ACCOUNT BALANCE
     # --------------------------------------------------
 
     def get_account_balance(self) -> Dict[str, Any]:
-        """
-        Read available credits without generating a video.
-        """
 
-        data = self._request("GET", "/v1/account")
+        data = self._request(
+            "GET",
+            "/v1/account"
+        )
+
+        account = data.get("account", data)
+
+        credits = data.get(
+            "credits_available",
+            account.get(
+                "credits",
+                account.get("available_credits")
+            )
+        )
 
         return {
             "provider": "Magic Hour",
             "account": data,
-            "credits_available": data.get(
-                "credits",
-                data.get("available_credits")
-            ),
+            "credits_available": credits,
             "status": "balance_checked"
         }
 
     # --------------------------------------------------
-    # 2. ESTIMATE VIDEO COST
+    # 2. VIDEO COST ESTIMATE
     # --------------------------------------------------
 
     def estimate_cost(
@@ -87,32 +99,53 @@ class MagicHourAdapter:
         audio: bool = False
     ) -> Dict[str, Any]:
 
-        payload = {
+        if not prompt or not prompt.strip():
+            raise ValueError("Video prompt cannot be empty.")
+
+        if not isinstance(duration_seconds, int):
+            raise ValueError("Duration must be an integer.")
+
+        if not 1 <= duration_seconds <= 60:
+            raise ValueError(
+                "Duration must be between 1 and 60 seconds."
+            )
+
+        params = {
+            "tool": "text-to-video",
             "end_seconds": duration_seconds,
-            "aspect_ratio": "16:9",
-            "resolution": resolution,
             "model": model,
-            "audio": audio,
-            "style": {
-                "prompt": prompt
-            }
+            "resolution": resolution,
+            "audio": str(audio).lower()
         }
 
         data = self._request(
-            "POST",
-            "/v1/text-to-video/estimate",
-            payload
+            "GET",
+            "/v1/estimate/video",
+            params=params
         )
+
+        estimated_credits = data.get("estimated_credits")
+
+        if estimated_credits is None:
+            raise RuntimeError(
+                "Magic Hour did not return estimated_credits. "
+                "Generation must remain blocked."
+            )
 
         return {
             "provider": "Magic Hour",
             "model": model,
             "duration_seconds": duration_seconds,
-            "estimate": data
+            "resolution": resolution,
+            "audio": audio,
+            "estimated_credits": estimated_credits,
+            "estimate": data,
+            "generation_started": False,
+            "status": "estimate_success"
         }
 
     # --------------------------------------------------
-    # 3. GENERATE VIDEO
+    # 3. VIDEO GENERATION
     # --------------------------------------------------
 
     def generate_video(
@@ -126,31 +159,35 @@ class MagicHourAdapter:
         maximum_credits: Optional[float] = None
     ) -> Dict[str, Any]:
 
-        if not confirm_generation:
+        if confirm_generation is not True:
             return {
                 "provider": "Magic Hour",
                 "status": "approval_required",
                 "message": (
                     "Explicit generation approval is required."
-                )
+                ),
+                "generation_started": False
             }
 
         if not prompt or not prompt.strip():
             raise ValueError("Video prompt cannot be empty.")
 
-        if duration_seconds < 1 or duration_seconds > 60:
+        if not isinstance(duration_seconds, int):
+            raise ValueError("Duration must be an integer.")
+
+        if not 1 <= duration_seconds <= 60:
             raise ValueError(
                 "Duration must be between 1 and 60 seconds."
             )
 
-        # Check current balance.
+        # Check available account credits.
         balance_result = self.get_account_balance()
 
         available = balance_result.get("credits_available")
 
         if available is None:
             raise RuntimeError(
-                "Could not read the Magic Hour credit balance. "
+                "Could not verify available credits. "
                 "Generation blocked."
             )
 
@@ -165,47 +202,31 @@ class MagicHourAdapter:
             audio=audio
         )
 
-        estimate = estimate_result.get("estimate", {})
-
-        estimated_credits = (
-            estimate.get("credits")
-            or estimate.get("estimated_credits")
-            or estimate.get("credits_required")
+        estimated_credits = float(
+            estimate_result["estimated_credits"]
         )
 
-        if estimated_credits is None:
-            return {
-                "provider": "Magic Hour",
-                "status": "cost_unverified",
-                "message": (
-                    "The estimate response did not contain "
-                    "a recognised credit field. Generation "
-                    "has been blocked."
-                ),
-                "estimate_response": estimate
-            }
-
-        estimated_credits = float(estimated_credits)
-
+        # Enforce an optional per-video budget.
         if maximum_credits is not None:
+
             if estimated_credits > maximum_credits:
                 return {
                     "provider": "Magic Hour",
                     "status": "budget_exceeded",
                     "estimated_credits": estimated_credits,
-                    "maximum_credits": maximum_credits
+                    "maximum_credits": maximum_credits,
+                    "generation_started": False
                 }
 
+        # Never submit if the account cannot cover the estimate.
         if estimated_credits > available:
             return {
                 "provider": "Magic Hour",
                 "status": "insufficient_credits",
                 "available_credits": available,
-                "estimated_credits": estimated_credits
+                "estimated_credits": estimated_credits,
+                "generation_started": False
             }
-
-        # Do not submit a request if the cost cannot
-        # be safely compared with the available balance.
 
         payload = {
             "name": "ONI AI Video Factory",
@@ -222,7 +243,7 @@ class MagicHourAdapter:
         data = self._request(
             "POST",
             "/v1/text-to-video",
-            payload
+            payload=payload
         )
 
         return {
@@ -232,11 +253,12 @@ class MagicHourAdapter:
             "credits_charged": data.get("credits_charged"),
             "estimated_credits": estimated_credits,
             "available_credits_before_generation": available,
+            "generation_started": True,
             "response": data
         }
 
     # --------------------------------------------------
-    # 4. CHECK VIDEO GENERATION STATUS
+    # 4. CHECK VIDEO STATUS
     # --------------------------------------------------
 
     def get_generation_status(
@@ -261,14 +283,14 @@ class MagicHourAdapter:
 
 
 # ------------------------------------------------------
-# 5. GLOBAL ADAPTER
+# GLOBAL ADAPTER
 # ------------------------------------------------------
 
 magic_hour_adapter = MagicHourAdapter()
 
 
 # ------------------------------------------------------
-# 6. PUBLIC FUNCTIONS FOR ONI
+# PUBLIC FUNCTIONS FOR ONI
 # ------------------------------------------------------
 
 def check_magic_hour_balance():
@@ -315,4 +337,3 @@ def check_magic_hour_video_status(project_id):
     return magic_hour_adapter.get_generation_status(
         project_id
     )
-
