@@ -768,17 +768,11 @@ class VideoProviderRegistry:
             "providers_checked": len(self.providers),
             "results": results
         }
-        # ============================================================
+# ============================================================
 # 6. ONI VIDEO GENERATION AGENT
 # ============================================================
 
 class VideoGenerationAgent:
-    """
-    ONI's universal video generation agent.
-
-    ONI selects a registered provider and delegates
-    the generation task to its adapter.
-    """
 
     def __init__(self):
 
@@ -806,10 +800,10 @@ class VideoGenerationAgent:
 
     def generate_from_script(
         self,
-        script_result: Dict[str, Any],
-        requested_model: Optional[str] = None,
-        provider_name: str = "shotstack",
-        resolution: str = "hd"
+        script_result,
+        requested_model=None,
+        provider_name="shotstack",
+        resolution="hd"
     ):
 
         if not isinstance(script_result, dict):
@@ -836,8 +830,8 @@ class VideoGenerationAgent:
 
     def generate(
         self,
-        prompt: str,
-        provider: Optional[Dict[str, Any]] = None
+        prompt,
+        provider=None
     ):
 
         provider = provider or {}
@@ -847,13 +841,6 @@ class VideoGenerationAgent:
             "shotstack"
         )
 
-        model = provider.get("model")
-
-        duration = provider.get(
-            "duration_seconds",
-            5
-        )
-
         adapter = self.registry.get_provider(
             provider_name
         )
@@ -861,16 +848,18 @@ class VideoGenerationAgent:
         return adapter.submit_generation(
             scenes=[{
                 "video_generation_prompt": prompt,
-                "duration_seconds": duration
+                "duration_seconds": provider.get(
+                    "duration_seconds", 5
+                )
             }],
-            model=model,
+            model=provider.get("model"),
             resolution=provider.get("resolution", "hd")
         )
 
     def check_status(
         self,
-        render_id: str,
-        provider_name: str = "shotstack"
+        render_id,
+        provider_name="shotstack"
     ):
 
         provider = self.registry.get_provider(
@@ -882,64 +871,64 @@ class VideoGenerationAgent:
         )
 
 
-    # ============================================================
-    # 7. GLOBAL ONI AGENT
-    # ============================================================
-    
-    video_generation_agent = VideoGenerationAgent()
-    
-    
-    # ============================================================
-    # 8. PUBLIC FUNCTIONS FOR MAIN.PY AND LANGGRAPH
-    # ============================================================
-    
-    def discover_video_generation_models():
-    
-        return video_generation_agent.discover_models()
-    
-    
-    def check_video_generation_providers():
-    
-        return video_generation_agent.check_providers()
-    
-    
-    def list_video_generation_providers():
-    
-        return video_generation_agent.available_providers()
-    
-    
-    def generate_video_from_script(
-        script_result,
-        requested_model=None,
-        provider_name="shotstack",
-        resolution="hd"
-    ):
-    
-        return video_generation_agent.generate_from_script(
-            script_result=script_result,
-            requested_model=requested_model,
-            provider_name=provider_name,
-            resolution=resolution
-        )
-    
-    
-    def generate_video(
-        prompt,
-        provider=None
-    ):
-    
-        return video_generation_agent.generate(
-            prompt=prompt,
-            provider=provider
-        )
-    
-    
-    def check_video_generation_status(
-        render_id,
-        provider_name="shotstack"
-    ):
-    
-        return video_generation_agent.check_status(
-            render_id=render_id,
-            provider_name=provider_name
-        )
+# ============================================================
+# 7. CREATE GLOBAL ONI AGENT
+# ============================================================
+
+video_generation_agent = VideoGenerationAgent()
+
+
+# ============================================================
+# 8. PUBLIC FUNCTIONS FOR MAIN.PY AND LANGGRAPH
+# ============================================================
+
+def discover_video_generation_models():
+
+    return video_generation_agent.discover_models()
+
+
+def check_video_generation_providers():
+
+    return video_generation_agent.check_providers()
+
+
+def list_video_generation_providers():
+
+    return video_generation_agent.available_providers()
+
+
+def generate_video_from_script(
+    script_result,
+    requested_model=None,
+    provider_name="shotstack",
+    resolution="hd"
+):
+
+    return video_generation_agent.generate_from_script(
+        script_result=script_result,
+        requested_model=requested_model,
+        provider_name=provider_name,
+        resolution=resolution
+    )
+
+
+def generate_video(
+    prompt,
+    provider=None
+):
+
+    return video_generation_agent.generate(
+        prompt=prompt,
+        provider=provider
+    )
+
+
+def check_video_generation_status(
+    render_id,
+    provider_name="shotstack"
+):
+
+    return video_generation_agent.check_status(
+        render_id=render_id,
+        provider_name=provider_name
+    )
