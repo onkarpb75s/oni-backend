@@ -4,7 +4,11 @@ from abc import ABC, abstractmethod
 from typing import Any, Dict, List, Optional
 
 import httpx
-
+from oni.agents.magic_hour import (
+    check_magic_hour_balance,
+    estimate_magic_hour_video_cost,
+    check_magic_hour_video_status
+)
 
 # ============================================================
 # 1. CONFIGURATION
@@ -566,7 +570,7 @@ class ShotstackAdapter(VideoProviderAdapter):
             "response": result
         }
 
-
+class MagicHourProviderAdapter(VideoProviderAdapter):
 # ============================================================
 # 4. UNIVERSAL PROVIDER REGISTRY
 # ============================================================
@@ -672,6 +676,9 @@ class VideoGenerationAgent:
         # Register the first provider.
         self.registry.register(
             ShotstackAdapter()
+        )
+        self.registry.register(
+            MagicHourProviderAdapter()
         )
 
     def discover_models(self):
