@@ -509,3 +509,438 @@ class ShotstackAdapter(VideoProviderAdapter):
             "error": result.get("error"),
             "response": result
         }
+# ============================================================
+# 4. MAGIC HOUR PROVIDER ADAPTER
+# ============================================================
+
+class MagicHourProviderAdapter(VideoProviderAdapter):
+    """
+    Magic Hour adapter.
+
+    This version supports model discovery, account checks,
+    and cost estimates. It does NOT submit paid generations.
+    """
+
+    provider_name = "magic_hour"
+
+    def discover_models(self) -> Dict[str, Any]:
+
+        return {
+            "provider": self.provider_name,
+            "status": "catalogue_only",
+            "models": [
+                {
+                    "model_id": "ltx-2.5",
+                    "name": "LTX 2.5",
+                    "modality": "text-to-video",
+                    "available": True
+                }
+            ],
+            "note": (
+                "Availability and credits are verified through "
+                "account and estimate endpoints."
+            )
+        }
+
+    def check_access(self) -> Dict[str, Any]:
+
+        try:
+            balance = check_magic_hour_balance()
+
+            return {
+                "provider": self.provider_name,
+                "configured": True,
+                "connected": True,
+                "status": "connected",
+                "account": balance
+            }
+
+        except Exception as exc:
+
+            return {
+                "provider": self.provider_name,
+                "configured": True,
+                "connected": False,
+                "status": "error",
+                "error": str(exc)
+            }
+
+    def estimate_cost(
+        self,
+        prompt: str,
+        model: str,
+        duration_seconds: int
+    ) -> Dict[str, Any]:
+
+        if not isinstance(prompt, str) or not prompt.strip():
+            raise ValueError(
+                "A valid video generation prompt is required."
+            )
+
+        if not 1 <= int(duration_seconds) <= 60:
+            raise ValueError(
+                "Magic Hour duration must be between 1 and 60 seconds."
+            )
+
+        return estimate_magic_hour_video_cost(
+            prompt=prompt.strip(),
+            duration_seconds=int(duration_seconds),
+            model=model or "ltx-2.5",
+            resolution="480p",
+            audio=False
+        )
+
+    def submit_generation(
+        self,
+        scenes: List[Dict[str, Any]],
+        model: Optional[str] = None,
+        resolution: str = "480p"
+    ) -> Dict[str, Any]:
+
+        if not isinstance(scenes, list) or not scenes:
+            raise ValueError(
+                "At least one video scene is required."
+            )
+
+        total_duration = 0
+        estimates = []
+
+        for index, scene in enumerate(scenes):
+
+            if isinstance(scene, str):
+                prompt = scene
+                duration = 5
+
+            elif isinstance(scene, dict):
+                prompt = (
+                    scene.get("video_generation_prompt")
+                    or scene.get("video_prompt")
+                    or scene.get("visual_prompt")
+                    or scene.get("prompt")
+                )
+
+                duration = scene.get(
+                    "duration_seconds",
+                    scene.get("duration", 5)
+                )
+
+            else:
+                raise ValueError(
+                    f"Invalid scene format at index {index}."
+                )
+
+            if not isinstance(prompt, str) or not prompt.strip():
+                raise ValueError(
+                    f"Scene {index + 1} has no valid prompt."
+                )
+
+            try:
+                duration = int(duration)
+            except (TypeError, ValueError):
+                raise ValueError(
+                    f"Scene {index + 1} has an invalid duration."
+                )
+
+            estimate = self.estimate_cost(
+                prompt=prompt,
+                model=model or "ltx-2.5",
+                duration_seconds=duration
+            )
+
+            estimates.append({
+                "scene": index + 1,
+                **estimate
+            })
+
+            total_duration += duration
+
+        return {
+            "provider": self.provider_name,
+            "model": model or "ltx-2.5",
+            "status": "approval_required",
+            "generation_started": False,
+            "total_duration_seconds": total_duration,
+            "scene_count": len(estimates),
+            "estimates": estimates,
+            "resolution": resolution,
+            "audio": False,
+            "message": (
+                "Cost estimate completed. No generation was submitted "
+                "and no credits were spent. Explicit approval is "
+                "required before generation."
+            )
+        }
+
+    def get_generation_status(
+        self,
+        job_id: str
+    ) -> Dict[str, Any]:
+
+        if not job_id:
+            raise ValueError(
+                "A Magic Hour project ID is required."
+            )
+
+        return check_magic_hour_video_status(job_id)
+
+
+# ============================================================
+# 5. UNIVERSAL PROVIDER REGISTRY
+# ============================================================
+
+class VideoProviderRegistry:
+    """
+    Registers and manages all video generation providers.
+    """
+
+    def __init__(self):
+        self.providers = {}
+
+    def register(
+        self,
+        adapter: VideoProviderAdapter
+    ):
+
+        self.providers[adapter.provider_name.lower()] = adapter
+
+    def get_provider(
+        self,
+        provider_name: str
+    ) -> VideoProviderAdapter:
+
+        provider = self.providers.get(
+            provider_name.lower()
+        )
+
+        if not provider:
+            raise ValueError(
+                f"Video provider '{provider_name}' "
+                "is not registered."
+            )
+
+        return provider
+
+    def list_providers(self):
+
+        return list(self.providers.keys())
+
+    def discover_all_models(self):
+
+        results = []
+
+        for name, provider in self.providers.items():
+
+            try:
+                result = provider.discover_models()
+                results.append(result)
+
+            except Exception as exc:
+                results.append({
+                    "provider": name,
+                    "status": "error",
+                    "error": str(exc)
+                })
+
+        return {
+            "providers_checked": len(self.providers),
+            "results": results
+        }
+
+    def check_all_access(self):
+
+        results = []
+
+        for name, provider in self.providers.items():
+
+            try:
+                results.append(
+                    provider.check_access()
+                )
+
+            except Exception as exc:
+                results.append({
+                    "provider": name,
+                    "status": "error",
+                    "error": str(exc)
+                })
+
+        return {
+            "providers_checked": len(self.providers),
+            "results": results
+        }
+        # ============================================================
+# 6. ONI VIDEO GENERATION AGENT
+# ============================================================
+
+class VideoGenerationAgent:
+    """
+    ONI's universal video generation agent.
+
+    ONI selects a registered provider and delegates
+    the generation task to its adapter.
+    """
+
+    def __init__(self):
+
+        self.registry = VideoProviderRegistry()
+
+        self.registry.register(
+            ShotstackAdapter()
+        )
+
+        self.registry.register(
+            MagicHourProviderAdapter()
+        )
+
+    def discover_models(self):
+
+        return self.registry.discover_all_models()
+
+    def check_providers(self):
+
+        return self.registry.check_all_access()
+
+    def available_providers(self):
+
+        return self.registry.list_providers()
+
+    def generate_from_script(
+        self,
+        script_result: Dict[str, Any],
+        requested_model: Optional[str] = None,
+        provider_name: str = "shotstack",
+        resolution: str = "hd"
+    ):
+
+        if not isinstance(script_result, dict):
+            raise ValueError(
+                "Script result must be a dictionary."
+            )
+
+        scenes = script_result.get("scenes", [])
+
+        if not scenes:
+            raise ValueError(
+                "The script does not contain any scenes."
+            )
+
+        provider = self.registry.get_provider(
+            provider_name
+        )
+
+        return provider.submit_generation(
+            scenes=scenes,
+            model=requested_model,
+            resolution=resolution
+        )
+
+    def generate(
+        self,
+        prompt: str,
+        provider: Optional[Dict[str, Any]] = None
+    ):
+
+        provider = provider or {}
+
+        provider_name = provider.get(
+            "provider",
+            "shotstack"
+        )
+
+        model = provider.get("model")
+
+        duration = provider.get(
+            "duration_seconds",
+            5
+        )
+
+        adapter = self.registry.get_provider(
+            provider_name
+        )
+
+        return adapter.submit_generation(
+            scenes=[{
+                "video_generation_prompt": prompt,
+                "duration_seconds": duration
+            }],
+            model=model,
+            resolution=provider.get("resolution", "hd")
+        )
+
+    def check_status(
+        self,
+        render_id: str,
+        provider_name: str = "shotstack"
+    ):
+
+        provider = self.registry.get_provider(
+            provider_name
+        )
+
+        return provider.get_generation_status(
+            render_id
+        )
+
+
+    # ============================================================
+    # 7. GLOBAL ONI AGENT
+    # ============================================================
+    
+    video_generation_agent = VideoGenerationAgent()
+    
+    
+    # ============================================================
+    # 8. PUBLIC FUNCTIONS FOR MAIN.PY AND LANGGRAPH
+    # ============================================================
+    
+    def discover_video_generation_models():
+    
+        return video_generation_agent.discover_models()
+    
+    
+    def check_video_generation_providers():
+    
+        return video_generation_agent.check_providers()
+    
+    
+    def list_video_generation_providers():
+    
+        return video_generation_agent.available_providers()
+    
+    
+    def generate_video_from_script(
+        script_result,
+        requested_model=None,
+        provider_name="shotstack",
+        resolution="hd"
+    ):
+    
+        return video_generation_agent.generate_from_script(
+            script_result=script_result,
+            requested_model=requested_model,
+            provider_name=provider_name,
+            resolution=resolution
+        )
+    
+    
+    def generate_video(
+        prompt,
+        provider=None
+    ):
+    
+        return video_generation_agent.generate(
+            prompt=prompt,
+            provider=provider
+        )
+    
+    
+    def check_video_generation_status(
+        render_id,
+        provider_name="shotstack"
+    ):
+    
+        return video_generation_agent.check_status(
+            render_id=render_id,
+            provider_name=provider_name
+        )        
+            
