@@ -509,7 +509,8 @@ class ShotstackAdapter(VideoProviderAdapter):
             "error": result.get("error"),
             "response": result
         }
-        # ============================================================
+
+# ============================================================
 # 4. MAGIC HOUR PROVIDER ADAPTER
 # ============================================================
 
@@ -768,11 +769,18 @@ class VideoProviderRegistry:
             "providers_checked": len(self.providers),
             "results": results
         }
+
 # ============================================================
 # 6. ONI VIDEO GENERATION AGENT
 # ============================================================
 
 class VideoGenerationAgent:
+    """
+    ONI's universal video generation agent.
+
+    ONI selects a registered provider and delegates
+    the generation task to its adapter.
+    """
 
     def __init__(self):
 
@@ -800,10 +808,10 @@ class VideoGenerationAgent:
 
     def generate_from_script(
         self,
-        script_result,
-        requested_model=None,
-        provider_name="shotstack",
-        resolution="hd"
+        script_result: Dict[str, Any],
+        requested_model: Optional[str] = None,
+        provider_name: str = "shotstack",
+        resolution: str = "hd"
     ):
 
         if not isinstance(script_result, dict):
@@ -830,8 +838,8 @@ class VideoGenerationAgent:
 
     def generate(
         self,
-        prompt,
-        provider=None
+        prompt: str,
+        provider: Optional[Dict[str, Any]] = None
     ):
 
         provider = provider or {}
@@ -841,6 +849,13 @@ class VideoGenerationAgent:
             "shotstack"
         )
 
+        model = provider.get("model")
+
+        duration = provider.get(
+            "duration_seconds",
+            5
+        )
+
         adapter = self.registry.get_provider(
             provider_name
         )
@@ -848,18 +863,16 @@ class VideoGenerationAgent:
         return adapter.submit_generation(
             scenes=[{
                 "video_generation_prompt": prompt,
-                "duration_seconds": provider.get(
-                    "duration_seconds", 5
-                )
+                "duration_seconds": duration
             }],
-            model=provider.get("model"),
+            model=model,
             resolution=provider.get("resolution", "hd")
         )
 
     def check_status(
         self,
-        render_id,
-        provider_name="shotstack"
+        render_id: str,
+        provider_name: str = "shotstack"
     ):
 
         provider = self.registry.get_provider(
@@ -872,7 +885,7 @@ class VideoGenerationAgent:
 
 
 # ============================================================
-# 7. CREATE GLOBAL ONI AGENT
+# 7. GLOBAL ONI AGENT
 # ============================================================
 
 video_generation_agent = VideoGenerationAgent()
