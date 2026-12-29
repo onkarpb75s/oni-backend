@@ -1,0 +1,13 @@
+ONI COMPLETE PYTHON AUTOMATION — FLAT FILE BUNDLE
+
+This archive contains the complete backend source from the Python automation migration package plus the separately prepared flat automation helper files. Every file is at the ZIP root; there are no directories.
+
+IMPORTANT COMPATIBILITY NOTE
+The names beginning with oni__ or api__ or migrations__ encode their original paths. For example:
+  oni__agents__scheduling.py  ->  oni/agents/scheduling.py
+  api__index.py               ->  api/index.py
+  migrations__001_python_publishing_automation.sql -> migrations/001_python_publishing_automation.sql
+
+These encoded filenames are for transferring files without uploading folders. They are NOT directly importable as the original Python package. Python imports such as `from oni.config import settings` require the original directory/package layout in the repository. Therefore, do not deploy this flattened archive as-is. The correct way to keep the application runnable is to restore each file to the path shown by its filename (GitHub's web upload supports folder drag-and-drop in many browsers, or use Git locally).
+
+Root-level files such as README.md, requirements.txt, .env.example, vercel.json and the new oni_scheduler.py / oni_worker.py / oni_youtube_publisher.py are included. Keep secrets out of GitHub; configure them as environment variables on the worker host.

@@ -62,3 +62,11 @@ curl -X POST "https://YOUR-DEPLOYMENT.vercel.app/api/v1/ollama/test" \
 This is the deployable backend foundation, not the finished video factory. It does not yet discover video providers, inspect provider quotas, generate videos, upload files to Blob, run background workers, schedule posts, or publish to social platforms. Those integrations must be implemented and tested in subsequent stages.
 
 Vercel Functions are request-driven and have execution-duration and resource limits. Do not run long video-generation jobs inside a single HTTP request. Use persisted job state plus an external worker/queue or suitable automation execution for long-running work. Check Vercel plan limits and terms before using this for commercial workloads.
+
+## Python automation migration (staged)
+
+The `oni/automation` and `oni/publishers` packages add a separate Python
+scheduler and YouTube publishing worker. See `PYTHON_AUTOMATION_MIGRATION.md`
+before running them. Do not run the scheduler on Vercel serverless functions;
+use a persistent worker host. Keep n8n as backup until the new pipeline passes
+end-to-end testing.

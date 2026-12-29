@@ -1,0 +1,60 @@
+ONI PYTHON AUTOMATION — FLAT FILE SETUP
+
+These files are designed to sit in the ROOT of the existing oni-backend repository.
+Do not delete or move the existing `oni/` package. The new flat Python files import
+the existing `oni.config` module from that package.
+
+FILES
+- oni_scheduler.py
+- oni_worker.py
+- oni_youtube_publisher.py
+- oni_automation_migration.sql
+- ONI_PYTHON_AUTOMATION_SETUP.txt
+
+GITHUB
+1. Open the `oni-python-automation` branch.
+2. Use Add file -> Upload files.
+3. Upload the four code/SQL/text files above to the repository root.
+4. Commit to `oni-python-automation`, not `main`.
+
+DEPENDENCIES
+Add these lines to the existing requirements.txt (do not replace its current contents):
+APScheduler>=3.10,<4
+google-api-python-client>=2.150,<3
+google-auth>=2.35,<3
+
+ENVIRONMENT VARIABLES
+Set these only in the persistent worker host's secret/environment settings:
+DATABASE_URL
+YOUTUBE_CLIENT_ID
+YOUTUBE_CLIENT_SECRET
+YOUTUBE_REFRESH_TOKEN
+YOUTUBE_TOKEN_URI=https://oauth2.googleapis.com/token
+ONI_SCHEDULER_INTERVAL_SECONDS=30
+ONI_SCHEDULER_BATCH_SIZE=5
+ONI_YOUTUBE_PRIVACY_STATUS=private
+ONI_YOUTUBE_CATEGORY_ID=28
+ONI_YOUTUBE_DEFAULT_TITLE=ONI AI Video
+ONI_YOUTUBE_DEFAULT_DESCRIPTION=Created with ONI AI Video Factory.
+
+Do not put real secrets in GitHub or this text file.
+
+DATABASE
+Back up Neon first. Review and then run `oni_automation_migration.sql` once.
+The worker expects:
+- publishing_schedule: id, video_id, platform, scheduled_at, timezone, status
+- generated_videos: id, blob_url
+The SQL migration adds published_at, error_message, youtube_video_id and attempt_count.
+
+RUN
+From the repository root, after dependencies and environment variables are configured:
+python oni_scheduler.py
+
+IMPORTANT LIMITATIONS
+- Run this scheduler on a persistent Python worker host, not inside a Vercel serverless function.
+- Keep n8n running until the Python worker is tested end-to-end.
+- Uploads default to PRIVATE.
+- The worker marks failures as `failed`; automatic retry/reconciliation is not yet implemented.
+- Do not run against production schedules until database schema and OAuth refresh token are verified.
+- A YouTube refresh token is required. The n8n credential itself cannot be copied as a token.
+- This is a staged migration, not a fully validated replacement for n8n.
